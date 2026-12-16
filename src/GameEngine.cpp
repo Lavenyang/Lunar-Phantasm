@@ -95,6 +95,51 @@ void GameEngine::movePlayer(const Input &input)
     }
 }
 
+// FNV-1a 64 位校验。联机两端逐帧输入一致时，这个值也应一致。
+quint64 GameEngine::stateChecksum() const
+{
+    quint64 hash = 1469598103934665603ULL;
+    auto add = [&hash](const void *data, size_t size) {
+        const auto *bytes = static_cast<const unsigned char *>(data);
+        for (size_t i = 0; i < size; ++i) {
+            hash ^= bytes[i];
+            hash *= 1099511628211ULL;
+        }
+    };
+    auto addInt = [&add](int value) { add(&value, sizeof(value)); };
+    auto addFloat = [&add](float value) { add(&value, sizeof(value)); };
+    auto addBool = [&add](bool value) { const unsigned char byte = value; add(&byte, 1); };
+    auto addVec = [&addFloat](QVector2D value) { addFloat(value.x()); addFloat(value.y()); };
+
+    addInt(frame); addInt(score); addInt(lives); addInt(bombs); addInt(kills); addInt(graze);
+    addBool(finished); addBool(cleared); addBool(slow);
+    addInt(phase); addInt(phaseFrame); addInt(bossHp);
+    addInt(invincible); addInt(flash); addInt(cooldown);
+    addInt(int(mode));
+    addInt(allySettings.durability); addInt(allySettings.respawnFrames);
+    addVec(player); addVec(boss); addFloat(tilt);
+    addVec(ally.pos); addInt(ally.durability); addInt(ally.cooldown);
+    addInt(ally.invincible); addInt(ally.respawn); addFloat(ally.tilt); addBool(ally.active);
+    addInt(int(enemies.size()));
+    for (const auto &enemy : enemies) {
+        addVec(enemy.pos); addInt(enemy.type); addInt(enemy.hp);
+        addFloat(enemy.originX); addInt(enemy.age);
+    }
+    addInt(int(bullets.size()));
+    for (const auto &bullet : bullets) {
+        addVec(bullet.pos); addVec(bullet.vel); addInt(int(bullet.shape));
+        addInt(bullet.color); addFloat(bullet.radius); addInt(int(bullet.motion));
+        addInt(bullet.age); addBool(bullet.grazed); addBool(bullet.ally);
+    }
+    addInt(int(shots.size()));
+    for (const auto &shot : shots) {
+        addVec(shot.pos); addVec(shot.vel); addInt(int(shot.shape));
+        addInt(shot.color); addFloat(shot.radius); addInt(int(shot.motion));
+        addInt(shot.age); addBool(shot.grazed); addBool(shot.ally);
+    }
+    return hash;
+}
+
 // 友机同样只接受按键快照，因此飞控逻辑、加速减速和判定都能被重放与测试。
 void GameEngine::moveAlly(const Input &input)
 {

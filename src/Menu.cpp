@@ -61,7 +61,7 @@ QVariant RecordModel::data(const QModelIndex &index, int role) const
 int MainWindow::itemCount() const
 {
     switch (page) {
-    case Home: return 5;
+    case Home: return 6;
     case Paused: return 4;
     case Settings: return 10;
     case Records: return 6;
@@ -121,9 +121,10 @@ void MainWindow::activate(int direction)
     audio.play("confirm");
     if (page == Home) {
         if (cursor == 0) startGame();
-        else if (cursor == 1) switchTo(Records);
-        else if (cursor == 2) switchTo(Settings);
-        else if (cursor == 3) switchTo(About);
+        else if (cursor == 1) openNetworkPlay();
+        else if (cursor == 2) switchTo(Records);
+        else if (cursor == 3) switchTo(Settings);
+        else if (cursor == 4) switchTo(About);
         else close();
     } else if (page == Paused) {
         if (cursor == 0) switchTo(Playing);
@@ -173,14 +174,17 @@ void MainWindow::activate(int direction)
         }
         refreshRecords();
     } else if (page == Result && cursor == 0) {
-        startGame();
+        if (game->engine.mode == GameMode::DuoOnline)
+            openNetworkPlay();
+        else
+            startGame();
     } else switchTo(Home);
 }
 
 // 返回路径独立于重新开局，设置页可以回到原来的暂停菜单。
 void MainWindow::back()
 {
-    if (page == Home) select(4);
+    if (page == Home) select(5);
     else if (page == Playing) switchTo(Paused);
     else if (page == Paused) switchTo(Playing);
     else switchTo(page == Settings ? backPage : Home);
@@ -224,7 +228,7 @@ void MainWindow::paintHome(QPainter &p)
     centered(sign,"镜\n湖",face("KaiTi",16),ivory);
     centered({mid-200,202,400,30},"LUNAR PHANTASM",face(roman,16,4),ink);
 
-    static const QStringList labels{"Start Game","Player Record","Settings","About","Exit Game"};
+    static const QStringList labels{"Start Game","Network Play","Player Record","Settings","About","Exit Game"};
     const double t = 1-std::pow(1-qMin(1.0,selection.elapsed()/150.0),3);
     for (int i=0; i<labels.size(); ++i) {
         const double weight = i == cursor ? t : i == previous ? 1-t : 0;
@@ -348,9 +352,15 @@ void MainWindow::paintMenu()
             text(85,344+42*i,names[i],face(cn,19,3),mist);
             text(302,345+42*i,values[i],face(roman,24,2));
         }
-        labels = {"Restart","Main Menu"};
-        translations = {"重新开始","返回主菜单"};
-        if (e.mode != GameMode::Single && !e.allyLine.isEmpty())
+        if (e.mode == GameMode::DuoOnline) {
+            labels = {"Network","Main Menu"};
+            translations = {"再次联机","返回主菜单"};
+            text(82,690,"联机对局不计入本地战绩",face(cn,16),mist);
+        } else {
+            labels = {"Restart","Main Menu"};
+            translations = {"重新开始","返回主菜单"};
+        }
+        if (e.mode != GameMode::Single && e.mode != GameMode::DuoOnline && !e.allyLine.isEmpty())
             text(82,690,QFontMetrics(face(cn,16)).elidedText("AI  " + e.allyLine,Qt::ElideRight,840),
                  face(cn,16),gold);
     }

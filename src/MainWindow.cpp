@@ -7,16 +7,19 @@
 #include <QFormLayout>
 #include <QHeaderView>
 #include <QHBoxLayout>
+#include <QHostAddress>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QNetworkInterface>
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollBar>
 #include <QSlider>
 #include <QStackedWidget>
+#include <QTabWidget>
 #include <QTableView>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -26,6 +29,8 @@ namespace {
 constexpr auto DefaultLLMEndpoint =
     "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions";
 constexpr auto DefaultLLMModel = "qwen3.7-plus";
+constexpr quint16 OnlinePort = 19000;
+constexpr auto DefaultOnlineServer = "49.233.184.2";
 
 // 环境变量用于现场演示时临时覆盖；未设置时读取本地 settings.ini。
 LLMConfig llmConfigFrom(const QSettings &prefs)
@@ -45,6 +50,27 @@ LLMConfig llmConfigFrom(const QSettings &prefs)
         config.model = QString::fromLatin1(DefaultLLMModel);
     config.apiKey = read("LUNAR_LLM_API_KEY", "llmApiKey");
     return config;
+}
+
+// 房主把局域网 IPv4 地址显示给玩家2；虚拟网卡也会列出，由玩家选择正确的一项。
+QStringList localIPv4Addresses()
+{
+    QStringList result;
+    for (const auto &interface : QNetworkInterface::allInterfaces()) {
+        const auto flags = interface.flags();
+        if (!(flags & QNetworkInterface::IsUp) || !(flags & QNetworkInterface::IsRunning)
+            || (flags & QNetworkInterface::IsLoopBack))
+            continue;
+        for (const auto &entry : interface.addressEntries()) {
+            const QHostAddress address = entry.ip();
+            if (address.protocol() != QAbstractSocket::IPv4Protocol)
+                continue;
+            const QString text = address.toString();
+            if (!result.contains(text))
+                result << text;
+        }
+    }
+    return result;
 }
 }
 
@@ -122,6 +148,27 @@ MainWindow::MainWindow(const QString &dataDir)
             game->update();
         else if (page == Result)
             menu->update();
+    });
+    online = new OnlineSession(this);
+    connect(online, &OnlineSession::desync, this, [this](quint64) {
+        if (!onlineActive)
+            return;
+        onlineActive = false;
+        online->abort();
+        warning = QStringLiteral("联机不同步，对局已中止");
+        switchTo(Home);
+        QMessageBox::warning(this, QStringLiteral("联机不同步"),
+                             QStringLiteral("两台电脑的游戏状态不一致，对局已中止。"));
+    });
+    connect(online, &OnlineSession::error, this, [this](const QString &message) {
+        if (!onlineActive)
+            return;
+        onlineActive = false;
+        online->abort();
+        warning = QStringLiteral("联机中断：") + message;
+        switchTo(Home);
+        QMessageBox::warning(this, QStringLiteral("联机中断"),
+                             message + QStringLiteral("\n\n对局已结束。"));
     });
     pulse.setTimerType(Qt::PreciseTimer);
     connect(&pulse, &QTimer::timeout, this, &MainWindow::tick);
@@ -300,6 +347,10 @@ void MainWindow::configureAI()
 // 每次换页清空按键并丢弃未消费时间，避免从设置返回时突然补跑。
 void MainWindow::switchTo(Page next)
 {
+    if (page == Result && next == Home) {
+        online->abort();
+        onlineActive = false;
+    }
     if (next == Settings)
         backPage = page;
     if (next == Paused && page == Playing)
@@ -330,6 +381,8 @@ void MainWindow::switchTo(Page next)
 // 只在新局初始化。继续游戏直接切页，保留实体、分数和计时。
 void MainWindow::startGame()
 {
+    online->abort();
+    onlineActive = false;
     llm->cancel();
     llm->configure(gameMode == GameMode::DuoLLM ? llmConfigFrom(prefs) : LLMConfig{});
     game->engine.mode = gameMode;
@@ -346,6 +399,168 @@ void MainWindow::startGame()
         allyEvent(AllyEvent::Start);
 }
 
+void MainWindow::startOnlineGame(const OnlineConfig &config)
+{
+    llm->cancel();
+    onlineActive = true;
+    auto &e = game->engine;
+    e.mode = GameMode::DuoOnline;
+    e.allySettings.durability = qBound(1, config.allyDurability, 9);
+    e.allySettings.respawnFrames = qBound(1, config.allyRespawnSeconds, 10) * GameEngine::Fps;
+    e.reset();
+    allyAI.reset();
+    lowHealthAnnounced = false;
+    game->highScore = stats.highScore;
+    game->fps = 0;
+    audio.music("stage");
+    switchTo(Playing);
+    online->begin();
+}
+
+void MainWindow::openNetworkPlay()
+{
+    online->abort();
+    onlineActive = false;
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("联机对战"));
+    dialog.setMinimumWidth(600);
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *tabs = new QTabWidget(&dialog);
+
+    // 局域网：房主监听固定端口，另一台电脑输入房主的局域网 IP 和房间号。
+    auto *lan = new QWidget(&dialog);
+    auto *lanLayout = new QVBoxLayout(lan);
+    const QStringList ips = localIPv4Addresses();
+    auto *lanInfo = new QLabel(lan);
+    lanInfo->setWordWrap(true);
+    lanInfo->setText(ips.isEmpty()
+        ? QStringLiteral("本机局域网 IP 未找到，请用 ipconfig 查看。端口固定 %1/TCP。").arg(int(OnlinePort))
+        : QStringLiteral("本机局域网 IP：%1\n端口固定 %2/TCP；两台电脑需在同一局域网，Windows 防火墙需允许本程序。")
+              .arg(ips.join(QStringLiteral(", "))).arg(int(OnlinePort)));
+    lanLayout->addWidget(lanInfo);
+    auto *lanCreate = new QPushButton(QStringLiteral("创建局域网房间"), lan);
+    lanLayout->addWidget(lanCreate);
+    auto *lanJoinForm = new QFormLayout;
+    auto *lanHostEdit = new QLineEdit(lan);
+    lanHostEdit->setPlaceholderText(QStringLiteral("房主的局域网 IP"));
+    auto *lanCodeEdit = new QLineEdit(lan);
+    lanCodeEdit->setPlaceholderText(QStringLiteral("6 位房间号"));
+    lanCodeEdit->setMaxLength(6);
+    lanJoinForm->addRow(QStringLiteral("房主 IP"), lanHostEdit);
+    lanJoinForm->addRow(QStringLiteral("房间号"), lanCodeEdit);
+    lanLayout->addLayout(lanJoinForm);
+    auto *lanJoin = new QPushButton(QStringLiteral("加入局域网房间"), lan);
+    lanLayout->addWidget(lanJoin);
+    lanLayout->addStretch();
+    tabs->addTab(lan, QStringLiteral("局域网"));
+
+    // 服务器：两端连接同一个轻量中继，按房间号配对，之后只转发按键。
+    auto *server = new QWidget(&dialog);
+    auto *serverLayout = new QVBoxLayout(server);
+    auto *serverForm = new QFormLayout;
+    auto *serverAddrEdit = new QLineEdit(QString::fromLatin1(DefaultOnlineServer), server);
+    auto *serverCodeEdit = new QLineEdit(server);
+    serverCodeEdit->setPlaceholderText(QStringLiteral("加入时填写 6 位房间号"));
+    serverCodeEdit->setMaxLength(6);
+    serverForm->addRow(QStringLiteral("服务器地址"), serverAddrEdit);
+    serverForm->addRow(QStringLiteral("房间号"), serverCodeEdit);
+    serverLayout->addLayout(serverForm);
+    auto *serverHint = new QLabel(
+        QStringLiteral("端口固定 %1/TCP；创建房间时由服务器生成房间号，加入时填写该房间号。").arg(int(OnlinePort)),
+        server);
+    serverHint->setWordWrap(true);
+    serverLayout->addWidget(serverHint);
+    auto *serverButtons = new QHBoxLayout;
+    auto *serverCreate = new QPushButton(QStringLiteral("创建服务器房间"), server);
+    auto *serverJoin = new QPushButton(QStringLiteral("加入服务器房间"), server);
+    serverButtons->addWidget(serverCreate);
+    serverButtons->addWidget(serverJoin);
+    serverLayout->addLayout(serverButtons);
+    serverLayout->addStretch();
+    tabs->addTab(server, QStringLiteral("服务器"));
+    layout->addWidget(tabs);
+
+    auto *status = new QLabel(&dialog);
+    status->setWordWrap(true);
+    status->setMinimumHeight(36);
+    layout->addWidget(status);
+    auto *note = new QLabel(
+        QStringLiteral("联机对局不能暂停；对局中按 Esc 不会暂停。关闭窗口会结束对局。"), &dialog);
+    note->setWordWrap(true);
+    layout->addWidget(note);
+    auto *cancel = new QPushButton(QStringLiteral("取消"), &dialog);
+    auto *buttons = new QHBoxLayout;
+    buttons->addStretch();
+    buttons->addWidget(cancel);
+    layout->addLayout(buttons);
+
+    bool matched = false;
+    OnlineConfig matchedConfig;
+    auto showStatus = [&](const QString &text, bool error = false) {
+        status->setStyleSheet(error ? QStringLiteral("color:#ffb3c7;")
+                                    : QStringLiteral("color:#fff6e8;"));
+        status->setText(text);
+    };
+    connect(online, &OnlineSession::statusChanged, &dialog, [&](const QString &text) {
+        showStatus(text);
+    });
+    connect(online, &OnlineSession::error, &dialog, [&](const QString &message) {
+        showStatus(message, true);
+    });
+    connect(online, &OnlineSession::matched, &dialog, [&](const OnlineConfig &config, bool) {
+        matched = true;
+        matchedConfig = config;
+        dialog.accept();
+    });
+    auto currentOnlineConfig = [this] {
+        OnlineConfig config;
+        config.allyDurability = allyDurability;
+        config.allyRespawnSeconds = allyRespawnSeconds;
+        return config;
+    };
+    connect(lanCreate, &QPushButton::clicked, &dialog, [&] {
+        showStatus(QStringLiteral("正在创建局域网房间…"));
+        online->hostLan(OnlinePort, currentOnlineConfig());
+    });
+    connect(lanJoin, &QPushButton::clicked, &dialog, [&] {
+        const QString host = lanHostEdit->text().trimmed();
+        const QString code = lanCodeEdit->text().trimmed();
+        if (host.isEmpty() || code.isEmpty()) {
+            showStatus(QStringLiteral("请填写房主 IP 和房间号"), true);
+            return;
+        }
+        showStatus(QStringLiteral("正在加入局域网房间…"));
+        online->joinLan(host, OnlinePort, code);
+    });
+    connect(serverCreate, &QPushButton::clicked, &dialog, [&] {
+        const QString address = serverAddrEdit->text().trimmed();
+        if (address.isEmpty()) {
+            showStatus(QStringLiteral("请填写服务器地址"), true);
+            return;
+        }
+        showStatus(QStringLiteral("正在连接服务器…"));
+        online->hostServer(address, OnlinePort, currentOnlineConfig());
+    });
+    connect(serverJoin, &QPushButton::clicked, &dialog, [&] {
+        const QString address = serverAddrEdit->text().trimmed();
+        const QString code = serverCodeEdit->text().trimmed();
+        if (address.isEmpty() || code.isEmpty()) {
+            showStatus(QStringLiteral("请填写服务器地址和房间号"), true);
+            return;
+        }
+        showStatus(QStringLiteral("正在加入服务器房间…"));
+        online->joinServer(address, OnlinePort, code);
+    });
+    connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+
+    const int result = dialog.exec();
+    if (result != QDialog::Accepted || !matched) {
+        online->abort();
+        return;
+    }
+    startOnlineGame(matchedConfig);
+}
+
 // 用纳秒乘以 60 累加。达到十亿就执行一帧，最多追赶 6 帧。
 void MainWindow::tick()
 {
@@ -358,11 +573,35 @@ void MainWindow::tick()
     budget += qMin<qint64>(ns, 100000000) * GameEngine::Fps;
     if (budget < 1000000000) return;
     auto down = [this](int k) { return held.contains(k); };
-    while (budget >= 1000000000 && page == Playing) {
-        budget -= 1000000000;
-        advance({down(Qt::Key_Left) || down(Qt::Key_A), down(Qt::Key_Right) || down(Qt::Key_D),
-                 down(Qt::Key_Up) || down(Qt::Key_W), down(Qt::Key_Down) || down(Qt::Key_S),
-                 down(Qt::Key_Shift), std::exchange(bomb, false)});
+    if (onlineActive) {
+        // 联机锁步：本地输入先送给会话，等双方这一帧的输入都到齐才推进游戏。
+        const Input local{down(Qt::Key_Left) || down(Qt::Key_A),
+                          down(Qt::Key_Right) || down(Qt::Key_D),
+                          down(Qt::Key_Up) || down(Qt::Key_W),
+                          down(Qt::Key_Down) || down(Qt::Key_S),
+                          down(Qt::Key_Shift), bomb};
+        Input playerInput, allyInput;
+        quint64 tick = 0;
+        const bool stepped = online->tryStep(local, &playerInput, &allyInput, &tick);
+        budget = 0;
+        if (stepped) {
+            auto &e = game->engine;
+            e.step(playerInput, allyInput);
+            bomb = false;
+            if (e.phase == 1 && e.phaseFrame == 0) audio.music("boss");
+            for (const auto &sound : std::as_const(e.sounds)) audio.play(sound);
+            if (e.finished)
+                finishGame();
+            else if (tick % 60 == 0)
+                online->sendChecksum(tick, e.stateChecksum());
+        }
+    } else {
+        while (budget >= 1000000000 && page == Playing) {
+            budget -= 1000000000;
+            advance({down(Qt::Key_Left) || down(Qt::Key_A), down(Qt::Key_Right) || down(Qt::Key_D),
+                     down(Qt::Key_Up) || down(Qt::Key_W), down(Qt::Key_Down) || down(Qt::Key_S),
+                     down(Qt::Key_Shift), std::exchange(bomb, false)});
+        }
     }
     if (fpsClock.elapsed() >= 1000) {
         game->fps = qRound(paints * 1000.0 / fpsClock.restart());
@@ -399,7 +638,7 @@ void MainWindow::advance(const Input &input)
 void MainWindow::allyEvent(AllyEvent event)
 {
     auto &e = game->engine;
-    if (e.mode == GameMode::Single)
+    if (e.mode != GameMode::DuoLocal && e.mode != GameMode::DuoLLM)
         return;
     const AllyPlan plan = e.mode == GameMode::DuoLLM
         ? llm->decide(e, event) : allyAI.decide(e, event);
@@ -415,15 +654,21 @@ void MainWindow::finishGame()
 {
     const auto &e = game->engine;
     if (page != Playing || !e.finished) return;
-    allyEvent(AllyEvent::Finish);
-    newBest = e.score > stats.highScore;
-    if (db.insert({e.score, int(qint64(e.frame) * 1000 / GameEngine::Fps), e.cleared,
-                   e.kills, e.graze, e.lives, 3 - e.bombs})) {
-        stats = db.stats();
-        warning = db.error();
+    const bool onlineGame = e.mode == GameMode::DuoOnline;
+    newBest = false;
+    if (onlineGame) {
+        onlineActive = false;
     } else {
-        newBest = false;
-        warning = "本局战绩未保存  ·  " + db.error();
+        allyEvent(AllyEvent::Finish);
+        newBest = e.score > stats.highScore;
+        if (db.insert({e.score, int(qint64(e.frame) * 1000 / GameEngine::Fps), e.cleared,
+                       e.kills, e.graze, e.lives, 3 - e.bombs})) {
+            stats = db.stats();
+            warning = db.error();
+        } else {
+            newBest = false;
+            warning = "本局战绩未保存  ·  " + db.error();
+        }
     }
     switchTo(Result);
 }
@@ -448,8 +693,15 @@ void MainWindow::refreshRecords()
 void MainWindow::changeEvent(QEvent *event)
 {
     QMainWindow::changeEvent(event);
-    if (page == Playing && event->type() == QEvent::ActivationChange && !isActiveWindow())
-        switchTo(Paused);
+    if (page == Playing && event->type() == QEvent::ActivationChange && !isActiveWindow()) {
+        if (onlineActive) {
+            // 联机不能暂停，否则两端会不同步；失去焦点时只松开按键，让游戏继续进行。
+            held.clear();
+            bomb = false;
+        } else {
+            switchTo(Paused);
+        }
+    }
 }
 
 // 忽略系统重复按键，连续移动和连射由每帧读取的集合驱动。
@@ -459,6 +711,8 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
     if (event->isAutoRepeat() && (page == Playing || key == Qt::Key_Escape ||
         key == Qt::Key_Z || key == Qt::Key_Return || key == Qt::Key_Enter)) return;
     if (key == Qt::Key_Escape) {
+        if (page == Playing && onlineActive)
+            return;
         back();
     } else if (page == Playing) {
         if (key == Qt::Key_X && !held.contains(key)) bomb = true;

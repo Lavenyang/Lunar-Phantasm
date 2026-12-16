@@ -9,7 +9,7 @@ struct Input {
 };
 
 // 双人模式只在单机规则上追加一架 AI 友机；敌方弹幕与首领仍然属同一局。
-enum class GameMode { Single, DuoLocal, DuoLLM };
+enum class GameMode { Single, DuoLocal, DuoLLM, DuoOnline };
 
 enum class Shape { Orb, Rice, Diamond, Star, Petal, Jade, Butterfly, Needle, Halo, Count };
 enum class Motion { Straight, Wave, Delayed };

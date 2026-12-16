@@ -47,6 +47,8 @@ public:
     void reset();
     void step(const Input &input);
     void step(const Input &input, const Input &allyInput);
+    // 联机时用于周期性比较两端的整局状态；只包含会影响规则的数据。
+    quint64 stateChecksum() const;
 
 private:
     int cooldown = 0;

@@ -14,6 +14,7 @@ __pycache__/
 *.dll
 *.o
 *.obj
+*.class
 release/
 screenshots/
 .DS_Store

@@ -341,7 +341,9 @@ void GameWidget::drawHud(QPainter &p) const
         QFont f = fontFor("Microsoft YaHei",21,1);
         f.setBold(true);
         const QString label = engine.mode == GameMode::DuoLocal
-            ? QStringLiteral("友机 · 本地AI") : QStringLiteral("友机 · AI增强");
+            ? QStringLiteral("友机 · 本地AI")
+            : engine.mode == GameMode::DuoOnline ? QStringLiteral("玩家2 · 联机")
+            : QStringLiteral("友机 · AI增强");
         Artwork::outlined(p,label,f,{619.0,307.0},QColor("#a9e2ff"),3.4,Qt::AlignLeft);
         if (engine.ally.active)
             value(307,QString("%1/%2").arg(engine.ally.durability).arg(engine.allySettings.durability),

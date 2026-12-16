@@ -3,6 +3,7 @@
 #include "AudioManager.h"
 #include "DatabaseManager.h"
 #include "GameWidget.h"
+#include "OnlineSession.h"
 #include <QElapsedTimer>
 #include <QMainWindow>
 #include <QSet>
@@ -55,6 +56,8 @@ private:
     bool lowHealthAnnounced = false;
     LocalRuleAI allyAI;
     LLMAI *llm = nullptr;
+    OnlineSession *online = nullptr;
+    bool onlineActive = false;
     AudioManager audio;
     DatabaseManager db;
     RecordModel model;
@@ -65,6 +68,8 @@ private:
 
     void switchTo(Page next);
     void startGame();
+    void startOnlineGame(const OnlineConfig &config);
+    void openNetworkPlay();
     void tick();
     void advance(const Input &input);
     void finishGame();
