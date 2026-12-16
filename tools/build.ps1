@@ -8,7 +8,10 @@ $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path -LiteralPath "$PSScriptRoot\..").Path
 $QtPrefix = (Resolve-Path -LiteralPath $QtPrefix).Path
 $MinGWBin = (Resolve-Path -LiteralPath $MinGWBin).Path
+$BuildDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BuildDir)
 $oldPath = $env:Path
+# 避开本机 CMake 从含中文的当前目录启动时异常退出的问题。所有输出仍写入指定的构建目录。
+Push-Location -LiteralPath "$QtPrefix\bin"
 try {
     $env:Path = "$MinGWBin;$QtPrefix\bin;$oldPath"
     $compiler = Join-Path $MinGWBin 'c++.exe'
@@ -24,4 +27,5 @@ try {
     if ($LASTEXITCODE) { throw 'CTest failed' }
 } finally {
     $env:Path = $oldPath
+    Pop-Location
 }

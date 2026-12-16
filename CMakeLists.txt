@@ -29,12 +29,22 @@ if(WIN32)
 endif()
 target_link_libraries(LunarPhantasm PRIVATE views media)
 
-include(CTest)
+option(BUILD_TESTING "Build the Qt Test executables" ON)
 if(BUILD_TESTING)
+    enable_testing()
     find_package(Qt6 REQUIRED COMPONENTS Test)
     foreach(test IN ITEMS EngineTest DataTest UiTest)
         add_executable(${test} tests/${test}.cpp)
         target_link_libraries(${test} PRIVATE Qt6::Test)
+        # Windows 下部分 moc 版本无法用含中文的绝对路径写入。只改变测试的输出路径。
+        if(WIN32 AND CMAKE_CURRENT_BINARY_DIR MATCHES "[^ -~]")
+            set_target_properties(${test} PROPERTIES AUTOMOC OFF)
+            add_custom_command(OUTPUT "${test}.moc"
+                COMMAND Qt6::moc "${CMAKE_CURRENT_SOURCE_DIR}/tests/${test}.cpp" -o "${test}.moc"
+                DEPENDS "tests/${test}.cpp" VERBATIM)
+            target_sources(${test} PRIVATE "${test}.moc")
+            target_include_directories(${test} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+        endif()
         if(test STREQUAL "UiTest")
             add_test(NAME UiTest COMMAND UiTest controls completeRuns stress)
         else()
