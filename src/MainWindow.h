@@ -70,5 +70,6 @@ private:
     QRectF itemRect(int i) const;
     QTransform layoutTransform() const;
     void placeControls();
+    void paintHome(QPainter &p);
     void paintMenu();
 };

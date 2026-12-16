@@ -29,7 +29,7 @@ class UiTest : public QObject {
     }
     void openWindow(W &w)
     {
-        w.resize(1120,756);
+        w.resize(1008,756);
         w.show();
         QTest::qWait(100);
         QVERIFY(w.isVisible());
@@ -45,7 +45,8 @@ private slots:
         // 离屏平台没有系统字库索引，只加载本机所需字体供界面截图使用。
         if (QGuiApplication::platformName() == "offscreen") {
             const QString dir = qEnvironmentVariable("WINDIR") + "/Fonts/";
-            for (const auto &file : QStringList{"msyh.ttc","simkai.ttf","georgia.ttf","cambria.ttc"})
+            for (const auto &file : QStringList{"msyh.ttc","msyhbd.ttc","simkai.ttf","georgia.ttf",
+                                                  "georgiab.ttf","BOOKOSB.TTF","cambria.ttc","cambriab.ttf"})
                 if (QFile::exists(dir + file)) QFontDatabase::addApplicationFont(dir + file);
         }
 #endif
@@ -83,7 +84,7 @@ private slots:
             click(w,4);
             QCOMPARE(w.sliders[0]->value(),35);
             QVERIFY(!w.game->showFps);
-            w.resize(1120,756);
+            w.resize(1008,756);
             w.sliders[1]->setValue(42);
             click(w,3);
             shot(w,"06-settings");
@@ -282,6 +283,51 @@ private slots:
                    <<"median ms"<<samples[60]<<"p95 ms"<<samples[113];
         }
     }
+    // 宽屏留边和菜单点击都要遵守 4:3 画布，放大后键盘与鼠标仍共用五个入口。
+    void centeredHome()
+    {
+        QTemporaryDir dir;
+        W w(dir.path());
+        openWindow(w);
+        QCOMPARE(w.itemCount(),5);
+        for (const auto &size : {QSize(1280,720), QSize(672,504), QSize(900,800)}) {
+            w.resize(size);
+            QCoreApplication::processEvents();
+            const auto t = w.layoutTransform();
+            for (int i=0; i<5; ++i) {
+                const auto bounds = t.mapRect(w.itemRect(i));
+                QVERIFY(std::abs(bounds.center().x()-w.menu->width()*0.5)<0.01);
+                QVERIFY(w.menu->rect().contains(bounds.toRect()));
+                if (i>0) QVERIFY(!w.itemRect(i).intersects(w.itemRect(i-1)));
+            }
+            QTest::mouseClick(w.menu,Qt::LeftButton,Qt::NoModifier,{4,4});
+            QCOMPARE(w.page, W::Home);
+            click(w,3);
+            QCOMPARE(w.page,W::About);
+            QTest::keyClick(&w,Qt::Key_Escape);
+        }
+        w.resize(1008,756);
+        QTest::keyClick(&w,Qt::Key_Up);
+        QCOMPARE(w.cursor,4);
+        shot(w,"17-menu-exit");
+        QTest::keyClick(&w,Qt::Key_Down);
+        QCOMPARE(w.cursor,0);
+        QTest::keyClick(&w,Qt::Key_Return);
+        QCOMPARE(w.page,W::Playing);
+        w.pulse.stop();
+        // 留出首领正式发弹之前的短暂窗口，用于检查前景识别度。
+        while (w.game->engine.frame < GameEngine::StageFrames + GameEngine::Intro-1) {
+            QVERIFY(!w.game->engine.finished);
+            w.advance(autoPlay(w.game->engine));
+        }
+        shot(w,"18-boss-aura");
+        QTest::keyClick(&w,Qt::Key_Escape);
+        click(w,3);
+        QCOMPARE(w.db.stats().total,0);
+        click(w,4);
+        QVERIFY(!w.isVisible());
+    }
+
     // 直接读最终 QRC，以免开发目录中的同名文件掩盖漏打包问题。
     void assets()
     {
@@ -296,6 +342,7 @@ private slots:
         QVERIFY(!QPixmap(":/assets/icons/moon.png").isNull());
         QVERIFY(!QPixmap(":/assets/backgrounds/menu.jpg").isNull());
         QVERIFY(!QPixmap(":/assets/backgrounds/stage.jpg").isNull());
+        QVERIFY(!QPixmap(":/assets/backgrounds/brocade.jpg").isNull());
         QVERIFY(QFile(":/styles/theme.qss").size() > 0);
     }
 

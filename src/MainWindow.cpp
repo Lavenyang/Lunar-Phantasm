@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "Artwork.h"
 #include <QFile>
 #include <QFontDatabase>
 #include <QHeaderView>
@@ -57,8 +58,8 @@ MainWindow::MainWindow(const QString &dataDir)
     }
     game->showFps = prefs.value("fps", false).toBool();
     setMinimumSize(672, 454);
-    resize(QSize(1120, 756).scaled(screen()->availableGeometry().size() * 0.89, Qt::KeepAspectRatio)
-           .boundedTo(QSize(1120, 756)));
+    resize(Artwork::Canvas.scaled(screen()->availableGeometry().size() * 0.89, Qt::KeepAspectRatio)
+           .boundedTo(Artwork::Canvas));
     if (prefs.value("fullscreen", false).toBool())
         setWindowState(windowState() | Qt::WindowFullScreen);
     audio.setVolumes(sliders[0]->value(), sliders[1]->value());

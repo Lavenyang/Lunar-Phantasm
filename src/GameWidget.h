@@ -17,7 +17,7 @@ protected:
     void paintEvent(QPaintEvent *) override;
 
 private:
-    QPixmap menu, scenery, player, enemies[2], guardian, portrait, seal, talisman;
+    QPixmap backdrop, scenery, player, enemies[2], guardian, portrait, seal, aura, talisman;
     QPixmap ammo[static_cast<int>(Shape::Count)][8];
     QHash<int,QPixmap> rotations;
     int bulletPixels = 0;

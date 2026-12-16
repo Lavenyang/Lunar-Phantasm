@@ -1,18 +1,19 @@
 # 《幻月谭》素材与依赖清单
 
-本版用于校内课设和答辩，保存在本地。游戏角色、标题和配乐独立设计。没有嵌入东方系列的官方贴图、音轨、角色或标志。未向 GitHub 推送。当前交付没有给项目整体另设公开再分发许可。
+本版用于校内课设和答辩，源码由小组通过 GitHub 私有仓库管理。游戏角色、标题和配乐独立设计。没有嵌入东方系列的官方贴图、音轨、角色或标志。当前交付没有给项目整体另设公开再分发许可。
 
 ## 视觉、字体和声音
 
 | 成品路径 | 名称及制作来源 | 处理与使用条件 |
 | --- | --- | --- |
-| `assets/backgrounds/menu.jpg` | 《星见·澪与镜湖》原创生成插画，内置 OpenAI 图像工具 | 含玩家立绘，保留右侧人物和左侧菜单空间。Qt 转换成 JPEG，用于标题、功能页与战斗信息栏 |
-| `assets/backgrounds/stage.jpg` | 《镜湖参道》原创生成场景，同一工具 | 纵向夜景。加载时用渐变重叠末段与开头，使循环处衔接 |
+| `assets/backgrounds/menu.jpg` | 《霞染镜湖》金箔山水，内置 OpenAI 图像工具 | 按用户提供的风格参考生成，保留飞鹤、梅花与暮色远山。无人物和预嵌文字，标题与菜单由程序绘制 |
+| `assets/backgrounds/stage.jpg` | 《镜湖参道》竹林水面，同一工具 | 纵向夜景，加载时渐变重叠末段与开头，实现滚动衔接 |
+| `assets/backgrounds/brocade.jpg` | 《藤紫花锦》花纹底图，同一工具 | 与固定标签、分隔线及标题合成战斗界面衬底，独立于战场与碰撞坐标 |
 | `assets/characters/boss.png` | 《月咏·朔夜》原创生成立绘，同一工具 | 透明背景，等比缩至 1024 像素高，用于三次首领登场演出 |
 | `assets/characters/player.png`、`guardian.png`、`fairy.png`、`spirit.png` | 生成的四格原创精灵图集，同一工具 | 分别裁成自机、首领、冰晶妖精和狐面灵，透明方图 192 × 192。工程仅保存成品 |
 | `assets/icons/moon.png`、`moon.ico` | 项目内绘制的弦月樱花图标 | QPainter 绘制。分别用于 Qt 窗口图标和 Windows 资源。弹丸、符札、法阵、生命和特效见 `src/GameWidget.cpp` |
 | `assets/fonts/title.ttf` | [Ma Shan Zheng](https://github.com/googlefonts/mashanzheng)，© 2018 The Ma Shan Zheng Project Authors | [Google Fonts](https://fonts.google.com/specimen/Ma+Shan+Zheng) 按使用文字返回的子集。SIL Open Font License 1.1，附[完整许可](assets/fonts/OFL.txt)。运行包副本在 `licenses/OFL.txt` |
-| 系统字族 | Georgia、Cambria、Microsoft YaHei、KaiTi | 仅在目标系统查询已安装字族，缺失时由 Qt 选择替代字体。没有把 Windows 字体文件复制进工程 |
+| 系统字族 | Bookman Old Style、Georgia、Cambria、Times New Roman、Microsoft YaHei、KaiTi | 按目标系统已有字族选择备用字体，未捆绑 Windows 或 Office 字体文件 |
 | `assets/audio/bgm/{menu,stage,boss}.mp3` | 《雾渡参道》《风铃逐夜》《盈月星祀》 | 为本项目编排旋律，见 [compose.py](tools/compose.py)。由振荡器、包络和噪声合成，用 FFmpeg 离线编码。没有截取第三方音源 |
 | `assets/audio/sfx/*.wav` | 选择、确认、射击、命中、击破、受击、擦弹、符卡、切换、通关 | 同一脚本生成十段短音效。游戏运行只需要编入 QRC 的成品 |
 

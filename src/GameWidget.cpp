@@ -1,4 +1,5 @@
 #include "GameWidget.h"
+#include "Artwork.h"
 
 #include <QPainter>
 #include <QPainterPath>
@@ -147,7 +148,43 @@ QPixmap magicSeal()
     return result;
 }
 
-// 让原图末段从实到虚覆盖开头。接缝两侧来自相邻像素，建筑始终正立。
+// 首领的绯色结界只作衬景。内侧五芒与同心圆缓存为一张透明纹理。
+QPixmap bossAura()
+{
+    QPixmap image(640,640);
+    image.fill(Qt::transparent);
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.translate(320,320);
+    QRadialGradient halo(0,0,320);
+    halo.setColorAt(0,QColor(255,85,149,28));
+    halo.setColorAt(0.78,QColor(244,54,111,10));
+    halo.setColorAt(0.885,QColor(247,44,85,180));
+    halo.setColorAt(0.904,QColor(255,201,217,220));
+    halo.setColorAt(0.93,QColor(255,49,83,140));
+    halo.setColorAt(1,Qt::transparent);
+    p.fillRect(-320,-320,640,640,halo);
+    QPainterPath lines;
+    for (int i=0; i<5; ++i) {
+        const double a = 4*Pi*i/5;
+        const QPointF point(283*std::sin(a),-283*std::cos(a));
+        if (i == 0) lines.moveTo(point);
+        else lines.lineTo(point);
+    }
+    lines.closeSubpath();
+    for (int r : {276,304}) lines.addEllipse(QPointF(),r,r);
+    p.strokePath(lines,QPen(QColor(255,83,113,102),12));
+    p.strokePath(lines,QPen(QColor(255,202,215,230),3.5));
+    for (int i=0; i<60; ++i) {
+        p.setPen(QPen(QColor(255,230,234,180),2));
+        p.drawLine(0,-284,0,-297);
+        if (i%12 == 0) p.fillPath(star(4,16,5).translated(0,-283),ivory);
+        p.rotate(6);
+    }
+    return image;
+}
+
+// 末段的透明度逐渐降低，循环时从相邻像素过渡到竹林上端。
 QPixmap loopTexture(const QPixmap &source)
 {
     QPixmap tile = source.scaled(1080,1680,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
@@ -166,13 +203,66 @@ QPixmap loopTexture(const QPixmap &source)
     merge.end();
     return tile.copy(0,0,1080,1440);
 }
+
+// 花纹、细线与固定字样只绘制一次，避免每帧重新计算中文路径。
+QPixmap makeBackdrop()
+{
+    const QRect canvas(QPoint(),Artwork::Canvas);
+    QPixmap image(Artwork::Canvas*2);
+    image.fill(QColor("#5e5077"));
+    QPainter p(&image);
+    p.scale(2,2);
+    p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+    const QPixmap flowers(":/assets/backgrounds/brocade.jpg");
+    const QSize crop = canvas.size().scaled(flowers.size(),Qt::KeepAspectRatio);
+    p.drawPixmap(canvas,flowers,QRect(0,(flowers.height()-crop.height())/2,crop.width(),crop.height()));
+    QLinearGradient silk(0,0,0,756);
+    silk.setColorAt(0,QColor(20,13,52,130));
+    silk.setColorAt(0.5,QColor(48,23,58,96));
+    silk.setColorAt(1,QColor(28,17,58,138));
+    p.fillRect(canvas,silk);
+    for (int d=12; d>0; --d)
+        p.fillRect(Artwork::Field.adjusted(-d,-d,d,d),QColor(13,8,22,36-2*d));
+    p.setPen(QPen(QColor("#201927"),2));
+    p.drawRect(Artwork::Field.adjusted(-1,-1,1,1));
+
+    // 上段为关卡与分数，中段为库存，下段为对局统计和作品名。
+    auto label = [&](int y, const QString &word, QColor color) {
+        QFont f = fontFor("Microsoft YaHei",21,1);
+        f.setBold(true);
+        Artwork::outlined(p,word,f,{619.0,double(y)},color,3.4,Qt::AlignLeft);
+        QLinearGradient line(611,0,977,0);
+        line.setColorAt(0,Qt::transparent);
+        line.setColorAt(0.12,color);
+        line.setColorAt(0.86,color);
+        line.setColorAt(1,Qt::transparent);
+        p.fillRect(611,y+20,366,2,line);
+    };
+    Artwork::outlined(p,"Stage 01",Artwork::display(25),{723,40},ivory,3.6);
+    auto brush = fontFor("Ma Shan Zheng",31,2);
+    brush.setFamilies({"Ma Shan Zheng","KaiTi"});
+    Artwork::outlined(p,"镜湖参道",brush,{862,40},ivory,3.4);
+    label(89,"最高分","#ffcedb");
+    label(132,"得分","#fff8e8");
+    label(193,"剩余生命","#ffa2ce");
+    label(254,"符卡","#acfbd1");
+    label(364,"击破","#ffcd86");
+    label(408,"擦弹","#88edff");
+    label(452,"时间","#f6edff");
+
+    brush.setPixelSize(80);
+    brush.setLetterSpacing(QFont::AbsoluteSpacing,7);
+    Artwork::outlined(p,"幻月谭",brush,{795,592},QColor("#fff9fb"),3.7);
+    Artwork::outlined(p,"Lunar Phantasm",Artwork::display(25),{795,654},ivory,3.2);
+    return image;
+}
 } // namespace
 
 // 资源从 qrc 提前加载，绘制路径中没有文件读写。
 GameWidget::GameWidget(QWidget *parent) : QWidget(parent)
 {
     setAttribute(Qt::WA_OpaquePaintEvent);
-    menu.load(":/assets/backgrounds/menu.jpg");
+    backdrop = makeBackdrop();
     scenery = loopTexture(QPixmap(":/assets/backgrounds/stage.jpg"));
     auto character = [](const QString &name, int size) {
         return QPixmap(":/assets/characters/"+name+".png").scaledToWidth(size,Qt::SmoothTransformation);
@@ -183,109 +273,70 @@ GameWidget::GameWidget(QWidget *parent) : QWidget(parent)
     guardian = character("guardian",220);
     portrait.load(":/assets/characters/boss.png");
     seal = magicSeal();
+    aura = bossAura();
     talisman = playerShot();
     for (int i = 0; i < static_cast<int>(Shape::Count); ++i)
         for (int j = 0; j < 8; ++j)
             ammo[i][j] = bulletImage(static_cast<Shape>(i), colors[j]);
 }
 
-// 先变换到统一画布，再把坐标原点移到战场左上。渲染不会改变游戏状态。
+// 按照与菜单相同的比例居中绘制，在战场内部继续使用原来的坐标和碰撞半径。
 void GameWidget::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
-    p.fillRect(rect(), QColor("#08091b"));
-    const double scale = std::min(width()/1120.0, height()/756.0);
-    p.translate((width()-1120*scale)/2, (height()-756*scale)/2);
-    p.scale(scale,scale);
-    p.setClipRect(0,0,1120,756);
+    p.fillRect(rect(),QColor("#0c0912"));
+    p.setTransform(Artwork::fit(size()));
     p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+    p.setClipRect(QRect(QPoint(),Artwork::Canvas));
     drawHud(p);
-    p.translate(32,18);
+    p.translate(Artwork::Field.topLeft());
     p.setClipRect(0,0,GameEngine::Width,GameEngine::Height);
     drawField(p);
 }
 
-// 带暗色渐变的立绘衬底，成绩、库存和关卡分区对齐。
+// 右栏只使用本局已有的数据，心和星各对应一份真实库存。
 void GameWidget::drawHud(QPainter &p) const
 {
     p.save();
-    p.setClipRegion(QRegion(0,0,1120,756) - QRegion(32,18,540,720));
-    p.drawPixmap(QRect(0,0,1120,756),menu,menu.rect());
-    QLinearGradient veil(0,0,0,756);
-    veil.setColorAt(0,QColor(8,8,36,56));
-    veil.setColorAt(0.34,QColor(9,10,38,195));
-    veil.setColorAt(0.74,QColor(14,9,41,206));
-    veil.setColorAt(1,QColor(23,9,47,140));
-    p.fillRect(0,0,1120,756,veil);
-    p.setOpacity(0.23);
-    sprite(p,seal,{1024,692},444,-engine.frame*0.07);
-    p.setOpacity(1);
-    p.setPen(QPen(gold,1.6));
-    p.drawRect(QRectF(29,15,546,726));
-    p.setPen(QPen(QColor(244,203,147,140),1));
-    p.drawRect(QRectF(24,10,556,736));
-    for (int x : {26,578})
-        for (int y : {12,744}) p.fillPath(star(4,12,4).translated(x,y), gold);
-
-    // 中文标题优先使用随包字型，衬线英文与分数字体分开设置。
-    QFont title = fontFor("Ma Shan Zheng",76,5);
-    title.setFamilies({"Ma Shan Zheng","KaiTi"});
-    p.setFont(title);
-    p.setPen(QPen(QColor("#251435")));
-    p.drawText(637,115,"幻月谭");
-    p.setPen(ivory);
-    p.drawText(635,112,"幻月谭");
-    p.setFont(fontFor("Georgia",18,4));
-    p.setPen(gold);
-    p.drawText(642,151,"Lunar Phantasm");
-    const int x = 646, right = 1048;
-    for (int y : {197,360,608}) {
-        QLinearGradient line(x,y,right,y);
-        line.setColorAt(0,gold);
-        line.setColorAt(1,Qt::transparent);
-        p.fillRect(x,y,right-x,1,line);
-        p.fillPath(star(4,7,2).translated(x,y),gold);
-    }
-    auto row = [&](int y, const QString &label, const QString &value, QColor ink, int size) {
-        p.setPen(ink);
-        p.setFont(fontFor("Georgia",19,2));
-        p.drawText(x,y,label);
-        p.setFont(fontFor("Cambria",size,2));
-        p.drawText(right-p.fontMetrics().horizontalAdvance(value),y+2,value);
+    p.setClipRegion(QRegion(QRect(QPoint(),Artwork::Canvas)) - QRegion(Artwork::Field));
+    p.drawPixmap(QRect(QPoint(),Artwork::Canvas),backdrop,backdrop.rect());
+    auto value = [&](int y,const QString &text,QColor tint,int size) {
+        QFont f = fontFor("Cambria",size);
+        f.setBold(true);
+        Artwork::outlined(p,text,f,{963.0,double(y)},tint,3.6,Qt::AlignRight);
     };
-    row(248,"HI-SCORE",QString("%1").arg(highScore,9,10,QChar('0')),gold,33);
-    row(318,"SCORE",QString("%1").arg(engine.score,9,10,QChar('0')),ivory,42);
-    row(412,"PLAYER",{},ivory,18);
-    row(466,"SPELL",{},blue,18);
-    row(520,"GRAZE",QString::number(engine.graze),ivory,29);
+    value(89,QString::number(highScore),"#f4d8df",29);
+    value(132,QString::number(engine.score),Qt::white,34);
+    value(364,QString::number(engine.kills),"#ffbf71",27);
+    value(408,QString::number(engine.graze),"#78effc",27);
     const int seconds = engine.frame / GameEngine::Fps;
-    row(574,"TIME",QString::asprintf("%02d:%02d",seconds/60,seconds%60),ivory,29);
+    value(452,QString::asprintf("%02d:%02d",seconds/60,seconds%60),ivory,27);
 
-    // 空槽保留轮廓，便于余光辨认生命与可用符卡。
-    QPainterPath heart, diamond;
+    QPainterPath heart;
     heart.moveTo(0,12);
-    heart.cubicTo(-28,-6, -8,-20, 0,-8);
-    heart.cubicTo(8,-20, 28,-6, 0,12);
-    diamond.addPolygon({{0,-14},{10,0},{0,14},{-10,0},{0,-14}});
-    for (int i = 0; i < 3; ++i) {
-        const int cx = 923+i*54;
-        p.setPen(QPen(QColor("#ffacbe"),1.4));
-        p.setBrush(i < engine.lives ? QColor("#ea4168") : QColor(16,12,44,160));
-        p.drawPath(heart.translated(cx,405));
-        p.setPen(QPen(blue,1.4));
-        p.setBrush(i < engine.bombs ? QColor("#2ca9c5") : QColor(16,12,44,160));
-        p.drawPath(diamond.translated(cx,459));
-        if (i < engine.bombs) p.fillPath(star(4,7,2).translated(cx,459),ivory);
+    heart.cubicTo(-28,-6,-8,-20,0,-8);
+    heart.cubicTo(8,-20,28,-6,0,12);
+    heart.closeSubpath();
+    const auto spell = star(5,14,7);
+    for (int i=0; i<3; ++i) {
+        const int x=864+i*42;
+        p.setPen(QPen(QColor("#321531"),2.5,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        p.setBrush(i<engine.lives ? QColor("#ffdfef") : QColor(60,26,53,150));
+        p.drawPath(heart.translated(x,193));
+        p.setPen(QPen(QColor("#042f2b"),2.5,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        p.setBrush(i<engine.bombs ? QColor("#b0ffce") : QColor(14,62,52,168));
+        p.drawPath(spell.translated(x,254));
     }
-    p.setPen(gold);
-    p.setFont(fontFor("Georgia",17,4));
-    p.drawText(x,656,"STAGE 01");
-    p.setPen(ivory);
-    p.setFont(fontFor("KaiTi",34,5));
-    p.drawText(x-3,705,"镜湖参道");
-    if (showFps) {
-        p.setFont(fontFor("Cambria",18,1));
-        p.drawText(967,701,QString("%1 FPS").arg(fps));
+    if (showFps) value(732,QString("%1 FPS").arg(fps),ivory,17);
+    if (engine.phase) {
+        // 底边标记跟随首领的横坐标，只提供瞄准提示。
+        const QPointF mark(Artwork::Field.left()+engine.boss.x(),746);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(148,24,62,225));
+        p.drawRoundedRect(QRectF(mark.x()-36,738,72,17),6,6);
+        p.setFont(fontFor("Georgia",13,0.7));
+        p.setPen(ivory);
+        p.drawText(QRectF(mark.x()-36,737,72,18),Qt::AlignCenter,"Enemy");
     }
     p.restore();
 }
@@ -297,20 +348,26 @@ void GameWidget::drawField(QPainter &p)
     const int offset = (g.frame/2) % GameEngine::Height;
     for (int y : {offset-GameEngine::Height,offset})
         p.drawPixmap(QRect(0,y,540,720),scenery,scenery.rect());
-    const QColor tint[] = {{8,12,43,112},{6,22,65,136},{57,9,48,140},{31,11,53,146}};
+    const QColor tint[] = {{7,14,24,26},{4,25,49,65},{57,9,48,68},{31,11,53,79}};
     p.fillRect(0,0,540,720,tint[g.phase]);
+    // 上方雾色、下方暗部固定在视口，滚动时自机周围始终有足够对比度。
+    QLinearGradient mist(0,0,0,720);
+    mist.setColorAt(0,QColor(218,210,224,45));
+    mist.setColorAt(0.44,Qt::transparent);
+    mist.setColorAt(1,QColor(0,6,16,88));
+    p.fillRect(0,0,540,720,mist);
     for (int i = 0; i < 28; ++i) {
         const double x = 26 + i*151 % 484 + 22*std::sin(g.frame*0.018+i);
         const double y = std::fmod(g.frame*(0.48+0.14*(i%4))+i*67,744.0)-12;
-        p.fillPath(star(4,2+i%3,0.9).translated(x,y), QColor(255,216,235,127));
+        p.fillPath(star(4,1.5+i%3,0.7).translated(x,y), QColor(193,248,165,117));
     }
     p.setOpacity(0.79);
     for (const auto &s : g.shots)
         sprite(p,talisman,s.pos.toPointF(),36);
     p.setOpacity(1);
     if (g.phase) {
-        p.setOpacity(0.65);
-        sprite(p,seal,g.boss.toPointF(),201,g.frame*0.5);
+        p.setOpacity(0.71);
+        sprite(p,aura,g.boss.toPointF(),326+5*std::sin(g.frame*0.035),g.frame*0.23);
         p.setOpacity(1);
     }
     const auto playerPos = g.player.toPointF();

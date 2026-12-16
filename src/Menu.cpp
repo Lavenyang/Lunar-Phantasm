@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "Artwork.h"
 #include <QHeaderView>
 #include <QPainter>
 #include <QPainterPath>
@@ -72,12 +73,12 @@ int MainWindow::itemCount() const
 QRectF MainWindow::itemRect(int i) const
 {
     switch (page) {
-    case Home: return {76, 298.0+65*i, 337, 60};
+    case Home: return {Artwork::Canvas.width()/2.0-164, 279.0+45*i, 328, 45};
     case Paused: return {132, 291.0+63*i, 339, 58};
     case Settings: return {78, 190.0+73*i+(i>=4 ? 28 : 0), i>=4 ? 338.0 : 526.0, 58};
     case Records:
         if (i == 5) return {70, 640, 238, 55};
-        return {i < 3 ? 76.0+114*i : 691.0+184*(i-3), 178, i < 3 ? 108.0 : 171.0, 46};
+        return {i < 3 ? 76.0+114*i : 577.0+184*(i-3), 178, i < 3 ? 108.0 : 171.0, 46};
     case About: return {76, 590, 269, 58};
     case Result: return {82, 513.0+66*i, 340, 58};
     default: return {};
@@ -87,8 +88,7 @@ QRectF MainWindow::itemRect(int i) const
 // 等比缩放后居中，左右或上下留边。鼠标使用它的逆矩阵。
 QTransform MainWindow::layoutTransform() const
 {
-    const double s = qMin(menu->width()/1120.0, menu->height()/756.0);
-    return QTransform(s, 0, 0, s, (menu->width()-1120*s)/2, (menu->height()-756*s)/2);
+    return Artwork::fit(menu->size());
 }
 
 // 使原生表格和滑块跟随手绘画布缩放。
@@ -97,7 +97,7 @@ void MainWindow::placeControls()
     const auto t = layoutTransform();
     for (int i = 0; i < 2; ++i)
         sliders[i]->setGeometry(t.mapRect(QRectF(286, 200+73*i, 222, 38)).toRect());
-    table->setGeometry(t.mapRect(QRectF(78, 246, 964, 369)).toRect());
+    table->setGeometry(t.mapRect(QRectF(78, 246, 852, 369)).toRect());
     table->setFont(face(cn, qMax(11, qRound(17*t.m11()))));
     table->horizontalHeader()->setFont(table->font());
     table->verticalHeader()->setDefaultSectionSize(qRound(46*t.m11()));
@@ -166,6 +166,62 @@ void MainWindow::back()
     else switchTo(page == Settings ? backPage : Home);
 }
 
+// 主菜单保留整幅金箔山水。用居中描边字的明暗和轻微缩放标明选择。
+void MainWindow::paintHome(QPainter &p)
+{
+    const double mid = Artwork::Canvas.width()/2.0;
+    const double time = ambience.elapsed()/1000.0;
+    QLinearGradient dusk(0,0,0,756);
+    dusk.setColorAt(0,QColor(241,202,173,22));
+    dusk.setColorAt(0.42,QColor(83,43,66,18));
+    dusk.setColorAt(1,QColor(15,15,28,154));
+    p.fillRect(QRect(QPoint(),Artwork::Canvas),dusk);
+    // 少量暖色光点模拟远处的流萤，不进入菜单中央的阅读区域。
+    for (int i = 0; i < 22; ++i) {
+        const double x = 56 + (i*283)%902 + std::sin(time*0.48+i)*11;
+        const double y = 535 + (i*73)%210 + std::cos(time*0.56+i)*18;
+        const double r = i%5 ? 4.5 : 16.0;
+        QRadialGradient light(x,y,r);
+        const int alpha = 100 + int(63*std::sin(i*1.7+time));
+        light.setColorAt(0,QColor(255,228,148,alpha));
+        light.setColorAt(0.35,QColor(255,167,69,alpha/3));
+        light.setColorAt(1,Qt::transparent);
+        p.fillRect(QRectF(x-r,y-r,2*r,2*r),light);
+    }
+
+    p.setOpacity(qMin(1.0,animation.elapsed()/300.0));
+    auto centered = [&](QRectF box, const QString &word, const QFont &font, QColor ink) {
+        p.setPen(ink);
+        p.setFont(font);
+        p.drawText(box,Qt::AlignCenter,word);
+    };
+    const QColor ink("#361b2b");
+    const QRectF title(mid-163,93,326,115);
+    centered(title.translated(1,2),"幻月谭",face("Ma Shan Zheng",94,6),QColor("#ffedbb"));
+    centered(title,"幻月谭",face("Ma Shan Zheng",94,6),ink);
+    const QRectF sign(mid+149,137,22,43);
+    p.fillRect(sign,QColor("#a52b2a"));
+    centered(sign,"镜\n湖",face("KaiTi",16),ivory);
+    centered({mid-200,202,400,30},"LUNAR PHANTASM",face(roman,16,4),ink);
+
+    static const QStringList labels{"Start Game","Player Record","Settings","About","Exit Game"};
+    const double t = 1-std::pow(1-qMin(1.0,selection.elapsed()/150.0),3);
+    for (int i=0; i<labels.size(); ++i) {
+        const double weight = i == cursor ? t : i == previous ? 1-t : 0;
+        const auto c = itemRect(i).center();
+        p.save();
+        p.translate(c);
+        p.scale(1+0.058*weight,1+0.058*weight);
+        const int luminance = 158 + qRound(97*weight);
+        const QColor fill(luminance,luminance,luminance);
+        Artwork::outlined(p,labels[i],Artwork::display(34),{},fill,4.4);
+        p.restore();
+    }
+    if (!warning.isEmpty())
+        centered({42,681,924,40},QFontMetrics(face(cn,16)).elidedText(warning,Qt::ElideRight,920),
+                 face(cn,16),ivory);
+}
+
 // 只读绘制。先合成背景，再绘制当前页的静态内容，最后叠加通用菜单项。
 void MainWindow::paintMenu()
 {
@@ -173,7 +229,7 @@ void MainWindow::paintMenu()
     p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
     p.fillRect(menu->rect(), QColor("#06091a"));
     p.setTransform(layoutTransform());
-    const QRect canvas(0,0,1120,756);
+    const QRect canvas(QPoint(),Artwork::Canvas);
     p.setClipRect(canvas);
     if (page == Paused) {
         // 暂停时截取的是整个窗口，缩放前先裁去留边。
@@ -183,29 +239,25 @@ void MainWindow::paintMenu()
         p.drawPixmap(canvas, frozen, source);
         p.fillRect(canvas, QColor(7,6,29,161));
     } else {
-        p.drawPixmap(canvas, art, art.rect());
+        const auto size = canvas.size().scaled(art.size(),Qt::KeepAspectRatio);
+        QRect crop(QPoint(),size);
+        crop.moveCenter(art.rect().center());
+        p.drawPixmap(canvas,art,crop);
+        if (page == Home) {
+            paintHome(p);
+            return;
+        }
+        p.fillRect(canvas,QColor(30,10,43,68));
         if (page == Records) p.fillRect(canvas, QColor(8,9,35,211));
     }
-    QLinearGradient shade(0,0,page == Home ? 565 : 850,0);
-    shade.setColorAt(0,QColor(5,10,36,page == Home ? 178 : 229));
-    shade.setColorAt(0.67,QColor(9,13,39,page == Home ? 174 : 188));
+    QLinearGradient shade(0,0,835,0);
+    shade.setColorAt(0,QColor(14,9,32,233));
+    shade.setColorAt(0.66,QColor(32,14,43,194));
     shade.setColorAt(1,Qt::transparent);
     if (page != Records) {
         p.setOpacity(page == Paused ? 0.48 : 1.0);
         p.fillRect(canvas,shade);
         p.setOpacity(1);
-    }
-    const double time = ambience.elapsed()/1000.0;
-    if (page == Home) {
-        for (int i=0; i<34; ++i) {
-            p.save();
-            p.translate(std::fmod(273*i+time*9,1150.0)-15, std::fmod(167*i+time*(12+i%8),786.0)-15);
-            p.rotate(time*38+i*43);
-            p.setPen(Qt::NoPen);
-            p.setBrush(QColor(255,186,207,95+i%4*33));
-            p.drawEllipse(QRectF(-4,-1.5,8+i%5,3.2));
-            p.restore();
-        }
     }
     const double fade = qMin(1.0,animation.elapsed()/300.0);
     p.setOpacity(fade);
@@ -222,22 +274,7 @@ void MainWindow::paintMenu()
     };
     QStringList labels;
     QStringList translations;
-    if (page == Home) {
-        // 书法标题略错开，英文字距与下方菜单形成对比。
-        for (int i=0;i<3;++i) {
-            const int y = i==1 ? 188 : 170;
-            const QString glyph = QString("幻月谭").mid(i,1);
-            text(63+117*i,y+4,glyph,face("Ma Shan Zheng",142),QColor("#271333"));
-            text(61+117*i,y,glyph,face("Ma Shan Zheng",142),i==1 ? gold : ivory);
-        }
-        p.fillRect(432,97,28,54,QColor("#b33c4b"));
-        text(436,119,"镜",face("KaiTi",20));
-        text(436,142,"湖",face("KaiTi",20));
-        text(82,233,"LUNAR PHANTASM",face(roman,24,5),gold);
-        rule(82,254,357);
-        labels = {"Start Game","Records","Settings","About","Exit"};
-        translations = {"开始游戏","历史战绩","游戏设置","关于作品","退出游戏"};
-    } else if (page == Paused) {
+    if (page == Paused) {
         text(144,213,"PAUSED",face(roman,54,6));
         text(149,253,"暂  停    /    镜 湖 参 道",face(cn,17,2),gold);
         labels = {"Resume","Restart","Settings","Main Menu"};
@@ -332,8 +369,6 @@ void MainWindow::paintMenu()
     }
     if (!warning.isEmpty()) {
         text(71,717,QFontMetrics(face(cn,15)).elidedText(warning,Qt::ElideRight,960),face(cn,15),pink);
-    } else if (page == Home) {
-        text(85,706,"↑ ↓  选择      Z / Enter  确认",face(cn,16,1),mist);
     } else if (page == Settings) {
         text(83,706,"← →  调节音量       Z / Enter  切换       Esc  返回",face(cn,16),mist);
     }
