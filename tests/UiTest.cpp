@@ -1,11 +1,16 @@
 #include "MainWindow.h"
 #include "AutoPlay.h"
+#include "LLMAI.h"
 #include <QApplication>
+#include <QDialog>
 #include <QDir>
 #include <QFontDatabase>
+#include <QLineEdit>
+#include <QPushButton>
 #include <QSlider>
 #include <QTableView>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QtTest>
 #include <algorithm>
 
@@ -74,21 +79,21 @@ private slots:
             shot(w,"04-scaled");
             QTest::keyClick(&w,Qt::Key_Right);
             QCOMPARE(w.sliders[0]->value(),40);
-            click(w,2);
+            click(w,5);
             QTRY_VERIFY(w.isFullScreen());
             shot(w,"05-fullscreen");
-            click(w,2);
+            click(w,5);
             QTRY_VERIFY(!w.isFullScreen());
-            click(w,3);
+            click(w,6);
             QVERIFY(w.game->showFps);
-            click(w,4);
+            click(w,8);
             QCOMPARE(w.sliders[0]->value(),35);
             QVERIFY(!w.game->showFps);
             w.resize(1008,756);
             w.sliders[1]->setValue(42);
-            click(w,3);
+            click(w,6);
             shot(w,"06-settings");
-            click(w,5);
+            click(w,9);
             w.audio.setVolumes(0,0);
             QTest::keyClick(&w,Qt::Key_Z);
             QCOMPARE(w.page,W::Playing);
@@ -113,7 +118,7 @@ private slots:
             click(w,2);
             QCOMPARE(w.page,W::Settings);
             QTest::qWait(100);
-            click(w,5);
+            click(w,9);
             QCOMPARE(w.page,W::Paused);
             QCOMPARE(e.frame,frame);
             QCOMPARE(e.shots.size(),pausedShots);
@@ -140,6 +145,159 @@ private slots:
         W reopened(dir.path());
         QCOMPARE(reopened.sliders[1]->value(),42);
         QVERIFY(reopened.game->showFps);
+    }
+
+    void aiConfig()
+    {
+        qunsetenv("LUNAR_LLM_ENDPOINT");
+        qunsetenv("LUNAR_LLM_MODEL");
+        qunsetenv("LUNAR_LLM_API_KEY");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        W w(dir.path());
+        openWindow(w);
+        click(w,2);
+        QCOMPARE(w.page,W::Settings);
+
+        bool opened = false, masked = false, hasTest = false;
+        QTimer::singleShot(0, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            opened = true;
+            auto *endpoint = dialog->findChild<QLineEdit *>("llmEndpoint");
+            auto *model = dialog->findChild<QLineEdit *>("llmModel");
+            auto *key = dialog->findChild<QLineEdit *>("llmApiKey");
+            auto *save = dialog->findChild<QPushButton *>("llmSave");
+            if (!endpoint || !model || !key || !save)
+                return;
+            hasTest = dialog->findChild<QPushButton *>("llmTest") != nullptr;
+            masked = key->echoMode() == QLineEdit::Password;
+            endpoint->setText(QStringLiteral("https://example.test/v1/chat/completions"));
+            model->setText(QStringLiteral("qwen3.7-plus"));
+            key->setText(QStringLiteral("local-test-key"));
+            save->click();
+        });
+        QTimer safety;
+        safety.setSingleShot(true);
+        QObject::connect(&safety, &QTimer::timeout, [&] {
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget()))
+                dialog->reject();
+        });
+        safety.start(3000);
+        click(w,7);
+        safety.stop();
+        QVERIFY(opened);
+        QVERIFY(masked);
+        QVERIFY(hasTest);
+        QCOMPARE(w.prefs.value("llmEndpoint").toString(),
+                 QStringLiteral("https://example.test/v1/chat/completions"));
+        QCOMPARE(w.prefs.value("llmModel").toString(), QStringLiteral("qwen3.7-plus"));
+        QCOMPARE(w.prefs.value("llmApiKey").toString(), QStringLiteral("local-test-key"));
+        QCOMPARE(w.aiConfigStatus(), QStringLiteral("已配置"));
+
+        bool cleared = false;
+        QTimer::singleShot(0, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            auto *clear = dialog->findChild<QPushButton *>("llmClear");
+            if (!clear)
+                return;
+            cleared = true;
+            clear->click();
+        });
+        QTimer safetyClear;
+        safetyClear.setSingleShot(true);
+        QObject::connect(&safetyClear, &QTimer::timeout, [&] {
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget()))
+                dialog->reject();
+        });
+        safetyClear.start(3000);
+        click(w,7);
+        safetyClear.stop();
+        QVERIFY(cleared);
+        QCOMPARE(w.prefs.value("llmApiKey").toString(), QString());
+        QCOMPARE(w.aiConfigStatus(), QStringLiteral("未配置"));
+    }
+
+    void duoMode()
+    {
+        qunsetenv("LUNAR_LLM_ENDPOINT");
+        qunsetenv("LUNAR_LLM_MODEL");
+        qunsetenv("LUNAR_LLM_API_KEY");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        {
+            W w(dir.path());
+            openWindow(w);
+            click(w,2); // 主菜单 -> 设置
+            QCOMPARE(w.page,W::Settings);
+            click(w,2); // 单人 -> 双人·本地AI
+            QCOMPARE(w.gameMode,GameMode::DuoLocal);
+            click(w,3);
+            QCOMPARE(w.allyDurability,4);
+            click(w,4);
+            QCOMPARE(w.allyRespawnSeconds,6);
+            shot(w,"06b-duo-settings");
+            click(w,9); // 设置 -> 主菜单
+            QCOMPARE(w.page,W::Home);
+            click(w,0);
+            QCOMPARE(w.page,W::Playing);
+            w.pulse.stop();
+            auto &e = w.game->engine;
+            QCOMPARE(e.mode,GameMode::DuoLocal);
+            QVERIFY(e.ally.active);
+            QCOMPARE(e.ally.durability,4);
+            QCOMPARE(e.allySettings.respawnFrames,6*GameEngine::Fps);
+            for (int i=0;i<60 && !e.finished;++i)
+                w.advance(autoPlay(e));
+            w.game->update();
+            QTest::qWait(60);
+            shot(w,"06c-duo-play");
+            for (int i=0;i<540 && !e.finished;++i)
+                w.advance(autoPlay(e));
+            QVERIFY(e.frame >= 600 || e.finished);
+            bool allyShot = false;
+            for (const auto &shot : e.shots)
+                allyShot |= shot.ally;
+            QVERIFY(allyShot);
+            if (!e.finished) {
+                QTest::keyClick(&w,Qt::Key_Escape);
+                QCOMPARE(w.page,W::Paused);
+                click(w,3);
+                QCOMPARE(w.page,W::Home);
+            }
+
+            // AI增强模式在没有任何接口配置时也走本地规则，不发起网络请求。
+            click(w,2);
+            QCOMPARE(w.page,W::Settings);
+            click(w,2); // 双人·本地AI -> 双人·AI增强
+            QCOMPARE(w.gameMode,GameMode::DuoLLM);
+            click(w,9);
+            QCOMPARE(w.page,W::Home);
+            click(w,0);
+            QCOMPARE(w.page,W::Playing);
+            w.pulse.stop();
+            QCOMPARE(e.mode,GameMode::DuoLLM);
+            QVERIFY(!e.allyLine.isEmpty());
+            QCOMPARE(w.llm->requestCount(),0);
+            const int before = e.frame;
+            for (int i=0;i<30 && !e.finished;++i)
+                w.advance(autoPlay(e));
+            QVERIFY(e.frame > before);
+            if (!e.finished) {
+                QTest::keyClick(&w,Qt::Key_Escape);
+                QCOMPARE(w.page,W::Paused);
+                click(w,3);
+                QCOMPARE(w.page,W::Home);
+            }
+        }
+        W reopened(dir.path());
+        openWindow(reopened);
+        QCOMPARE(reopened.gameMode,GameMode::DuoLLM);
+        QCOMPARE(reopened.allyDurability,4);
+        QCOMPARE(reopened.allyRespawnSeconds,6);
     }
 
     void completeRuns()

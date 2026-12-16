@@ -1,16 +1,52 @@
 #include "MainWindow.h"
 #include "Artwork.h"
+#include "LLMAI.h"
+#include <QDialog>
 #include <QFile>
 #include <QFontDatabase>
+#include <QFormLayout>
 #include <QHeaderView>
+#include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
 #include <QMouseEvent>
+#include <QPushButton>
 #include <QScreen>
 #include <QScrollBar>
 #include <QSlider>
 #include <QStackedWidget>
 #include <QTableView>
+#include <QUrl>
+#include <QVBoxLayout>
 #include <utility>
+
+namespace {
+constexpr auto DefaultLLMEndpoint =
+    "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions";
+constexpr auto DefaultLLMModel = "qwen3.7-plus";
+
+// 环境变量用于现场演示时临时覆盖；未设置时读取本地 settings.ini。
+LLMConfig llmConfigFrom(const QSettings &prefs)
+{
+    auto read = [&prefs](const char *environment, const char *key) {
+        QString value = qEnvironmentVariable(environment).trimmed();
+        if (value.isEmpty())
+            value = prefs.value(QString::fromLatin1(key)).toString().trimmed();
+        return value;
+    };
+    LLMConfig config;
+    config.endpoint = read("LUNAR_LLM_ENDPOINT", "llmEndpoint");
+    if (config.endpoint.isEmpty())
+        config.endpoint = QString::fromLatin1(DefaultLLMEndpoint);
+    config.model = read("LUNAR_LLM_MODEL", "llmModel");
+    if (config.model.isEmpty())
+        config.model = QString::fromLatin1(DefaultLLMModel);
+    config.apiKey = read("LUNAR_LLM_API_KEY", "llmApiKey");
+    return config;
+}
+}
 
 // 将数据目录作为参数传入，集成测试可直接使用临时目录。
 MainWindow::MainWindow(const QString &dataDir)
@@ -56,6 +92,9 @@ MainWindow::MainWindow(const QString &dataDir)
         connect(slider, &QSlider::sliderPressed, this, [this, i] { select(i); });
         connect(slider, &QSlider::valueChanged, this, [this] { applySettings(isFullScreen()); });
     }
+    gameMode = GameMode(qBound(0, prefs.value("gameMode", 0).toInt(), 2));
+    allyDurability = qBound(1, prefs.value("allyDurability", 3).toInt(), 9);
+    allyRespawnSeconds = qBound(1, prefs.value("allyRespawnSeconds", 5).toInt(), 10);
     game->showFps = prefs.value("fps", false).toBool();
     setMinimumSize(672, 454);
     resize(Artwork::Canvas.scaled(screen()->availableGeometry().size() * 0.89, Qt::KeepAspectRatio)
@@ -69,6 +108,21 @@ MainWindow::MainWindow(const QString &dataDir)
         warning = "战绩库不可用  ·  " + db.error();
     menu->installEventFilter(this);
     game->installEventFilter(this);
+    llm = new LLMAI(this);
+    connect(llm, &LLMAI::planReady, this, [this](const AllyPlan &plan) {
+        auto &e = game->engine;
+        if (e.mode != GameMode::DuoLLM)
+            return;
+        allyAI.setPlan(plan);
+        if (!plan.line.isEmpty()) {
+            e.allyLine = plan.line;
+            e.allyLineFrames = 4 * GameEngine::Fps;
+        }
+        if (page == Playing)
+            game->update();
+        else if (page == Result)
+            menu->update();
+    });
     pulse.setTimerType(Qt::PreciseTimer);
     connect(&pulse, &QTimer::timeout, this, &MainWindow::tick);
     ambience.start();
@@ -83,6 +137,9 @@ void MainWindow::applySettings(bool fullscreen)
     prefs.setValue("effects", sliders[1]->value());
     prefs.setValue("fps", game->showFps);
     prefs.setValue("fullscreen", fullscreen);
+    prefs.setValue("gameMode", int(gameMode));
+    prefs.setValue("allyDurability", allyDurability);
+    prefs.setValue("allyRespawnSeconds", allyRespawnSeconds);
     prefs.sync();
     if (prefs.status() != QSettings::NoError)
         warning = "设置保存失败，请检查数据目录权限";
@@ -90,6 +147,153 @@ void MainWindow::applySettings(bool fullscreen)
         if (fullscreen) showFullScreen();
         else showNormal();
     }
+    menu->update();
+}
+
+QString MainWindow::aiConfigStatus() const
+{
+    const LLMConfig config = llmConfigFrom(prefs);
+    const QUrl url(config.endpoint);
+    return config.complete() && url.isValid()
+        && (url.scheme() == "http" || url.scheme() == "https")
+        ? QStringLiteral("已配置") : QStringLiteral("未配置");
+}
+
+// 只保存本机接口配置；API Key 使用密码输入框，不进入日志或仓库。
+void MainWindow::configureAI()
+{
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("AI 接口配置"));
+    dialog.setMinimumWidth(560);
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *form = new QFormLayout;
+    auto *endpoint = new QLineEdit(&dialog);
+    endpoint->setObjectName("llmEndpoint");
+    endpoint->setPlaceholderText("https://.../compatible-mode/v1/chat/completions");
+    auto *model = new QLineEdit(&dialog);
+    model->setObjectName("llmModel");
+    model->setPlaceholderText("qwen3.7-plus");
+    auto *key = new QLineEdit(&dialog);
+    key->setObjectName("llmApiKey");
+    key->setEchoMode(QLineEdit::Password);
+    key->setPlaceholderText("sk-...");
+    const LLMConfig current = llmConfigFrom(prefs);
+    endpoint->setText(current.endpoint);
+    model->setText(current.model);
+    key->setText(current.apiKey);
+    form->addRow(QStringLiteral("Endpoint"), endpoint);
+    form->addRow(QStringLiteral("模型"), model);
+    form->addRow(QStringLiteral("API Key"), key);
+    layout->addLayout(form);
+    auto *hint = new QLabel(QStringLiteral(
+        "例如千问（北京）：https://<WorkspaceId>.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions，"
+        "或默认地址 https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions。\n"
+        "Key 只保存在本机 settings.ini；环境变量 LUNAR_LLM_* 优先于这里保存的值。"), &dialog);
+    hint->setWordWrap(true);
+    hint->setObjectName("llmHint");
+    layout->addWidget(hint);
+    auto *status = new QLabel(&dialog);
+    status->setObjectName("llmTestStatus");
+    status->setWordWrap(true);
+    layout->addWidget(status);
+    auto *buttons = new QHBoxLayout;
+    auto *clear = new QPushButton(QStringLiteral("清除配置"), &dialog);
+    clear->setObjectName("llmClear");
+    auto *test = new QPushButton(QStringLiteral("测试连接"), &dialog);
+    test->setObjectName("llmTest");
+    auto *cancel = new QPushButton(QStringLiteral("取消"), &dialog);
+    cancel->setObjectName("llmCancel");
+    auto *save = new QPushButton(QStringLiteral("保存"), &dialog);
+    save->setObjectName("llmSave");
+    save->setDefault(true);
+    buttons->addWidget(clear);
+    buttons->addWidget(test);
+    buttons->addStretch();
+    buttons->addWidget(cancel);
+    buttons->addWidget(save);
+    layout->addLayout(buttons);
+    auto currentConfig = [&] {
+        LLMConfig config;
+        config.endpoint = endpoint->text().trimmed();
+        config.model = model->text().trimmed();
+        config.apiKey = key->text().trimmed();
+        return config;
+    };
+    auto validationError = [](const LLMConfig &config) {
+        if (config.endpoint.isEmpty() || config.model.isEmpty() || config.apiKey.isEmpty())
+            return QStringLiteral("请完整填写 Endpoint、模型和 API Key。");
+        const QUrl url(config.endpoint);
+        if (!url.isValid() || (url.scheme() != "http" && url.scheme() != "https"))
+            return QStringLiteral("请填写完整的 http(s) Endpoint，或点击“清除配置”。");
+        return QString();
+    };
+
+    auto *probe = new LLMProbe(&dialog);
+    auto setBusy = [&](bool busy) {
+        endpoint->setEnabled(!busy);
+        model->setEnabled(!busy);
+        key->setEnabled(!busy);
+        clear->setEnabled(!busy);
+        test->setEnabled(!busy);
+        save->setEnabled(!busy);
+    };
+    connect(test, &QPushButton::clicked, &dialog, [&] {
+        const LLMConfig config = currentConfig();
+        const QString error = validationError(config);
+        if (!error.isEmpty()) {
+            status->setStyleSheet(QStringLiteral("color:#ffb3c7;"));
+            status->setText(error);
+            return;
+        }
+        status->setStyleSheet(QStringLiteral("color:#ffdc9c;"));
+        status->setText(QStringLiteral("正在测试连接…"));
+        setBusy(true);
+        if (!probe->start(config)) {
+            setBusy(false);
+            status->setStyleSheet(QStringLiteral("color:#ffb3c7;"));
+            status->setText(QStringLiteral("无法启动测试，请检查配置。"));
+        }
+    });
+    connect(probe, &LLMProbe::finished, &dialog, [&](bool ok, const QString &message) {
+        setBusy(false);
+        status->setStyleSheet(ok ? QStringLiteral("color:#b8ffcf;")
+                                 : QStringLiteral("color:#ffb3c7;"));
+        status->setText(message);
+    });
+
+    bool accepted = false;
+    connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+    connect(clear, &QPushButton::clicked, &dialog, [&] {
+        endpoint->clear();
+        model->clear();
+        key->clear();
+        accepted = true;
+        dialog.accept();
+    });
+    connect(save, &QPushButton::clicked, &dialog, [&]() {
+        const LLMConfig config = currentConfig();
+        if (config.endpoint.isEmpty() && config.model.isEmpty() && config.apiKey.isEmpty()) {
+            accepted = true;
+            dialog.accept();
+            return;
+        }
+        const QString error = validationError(config);
+        if (!error.isEmpty()) {
+            QMessageBox::warning(&dialog, QStringLiteral("AI 接口配置"), error);
+            return;
+        }
+        accepted = true;
+        dialog.accept();
+    });
+    if (dialog.exec() != QDialog::Accepted || !accepted)
+        return;
+    prefs.setValue("llmEndpoint", endpoint->text().trimmed());
+    prefs.setValue("llmModel", model->text().trimmed());
+    prefs.setValue("llmApiKey", key->text().trimmed());
+    prefs.sync();
+    if (prefs.status() != QSettings::NoError)
+        warning = QStringLiteral("AI 配置保存失败，请检查数据目录权限");
+    llm->configure(llmConfigFrom(prefs));
     menu->update();
 }
 
@@ -126,11 +330,20 @@ void MainWindow::switchTo(Page next)
 // 只在新局初始化。继续游戏直接切页，保留实体、分数和计时。
 void MainWindow::startGame()
 {
+    llm->cancel();
+    llm->configure(gameMode == GameMode::DuoLLM ? llmConfigFrom(prefs) : LLMConfig{});
+    game->engine.mode = gameMode;
+    game->engine.allySettings.durability = allyDurability;
+    game->engine.allySettings.respawnFrames = allyRespawnSeconds * GameEngine::Fps;
     game->engine.reset();
+    allyAI.reset();
+    lowHealthAnnounced = false;
     game->highScore = stats.highScore;
     game->fps = 0;
     audio.music("stage");
     switchTo(Playing);
+    if (gameMode != GameMode::Single)
+        allyEvent(AllyEvent::Start);
 }
 
 // 用纳秒乘以 60 累加。达到十亿就执行一帧，最多追赶 6 帧。
@@ -163,10 +376,38 @@ void MainWindow::advance(const Input &input)
 {
     if (page != Playing) return;
     auto &e = game->engine;
-    e.step(input);
+    const int oldPhase = e.phase;
+    Input allyInput;
+    if (e.mode != GameMode::Single)
+        allyInput = allyAI.next(e);
+    e.step(input, allyInput);
     if (e.phase == 1 && e.phaseFrame == 0) audio.music("boss");
+    if (e.phase != oldPhase && e.phase > 0)
+        allyEvent(AllyEvent::BossPhase);
+    if (!lowHealthAnnounced && (e.lives <= 1
+        || (e.ally.active && e.ally.durability <= 1))) {
+        lowHealthAnnounced = true;
+        allyEvent(AllyEvent::LowHealth);
+    } else if (e.lives > 1 && (!e.ally.active || e.ally.durability > 1)) {
+        lowHealthAnnounced = false;
+    }
     for (const auto &sound : std::as_const(e.sounds)) audio.play(sound);
     if (e.finished) finishGame();
+}
+
+// 本地规则在这里切换高层计划并显示台词；之后接入 LLM 时只在同一入口替换计划来源。
+void MainWindow::allyEvent(AllyEvent event)
+{
+    auto &e = game->engine;
+    if (e.mode == GameMode::Single)
+        return;
+    const AllyPlan plan = e.mode == GameMode::DuoLLM
+        ? llm->decide(e, event) : allyAI.decide(e, event);
+    allyAI.setPlan(plan);
+    if (!plan.line.isEmpty()) {
+        e.allyLine = plan.line;
+        e.allyLineFrames = 4 * GameEngine::Fps;
+    }
 }
 
 // 只有 Playing 可以结算。写入后立即切页，后续定时器无法再写入这一局。
@@ -174,6 +415,7 @@ void MainWindow::finishGame()
 {
     const auto &e = game->engine;
     if (page != Playing || !e.finished) return;
+    allyEvent(AllyEvent::Finish);
     newBest = e.score > stats.highScore;
     if (db.insert({e.score, int(qint64(e.frame) * 1000 / GameEngine::Fps), e.cleared,
                    e.kills, e.graze, e.lives, 3 - e.bombs})) {
@@ -227,7 +469,7 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
         select((cursor + 1) % itemCount());
     } else if (key == Qt::Key_Left || key == Qt::Key_Right) {
         const int dir = key == Qt::Key_Right ? 1 : -1;
-        if (page == Settings && cursor < 2) activate(dir);
+        if (page == Settings && cursor < 5) activate(dir);
         else if (page == Records) select((cursor + itemCount() + dir) % itemCount());
     } else if (page == Records && (key == Qt::Key_PageDown || key == Qt::Key_PageUp)) {
         table->verticalScrollBar()->triggerAction(key == Qt::Key_PageDown ?

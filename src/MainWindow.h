@@ -1,4 +1,5 @@
 #pragma once
+#include "AllyAI.h"
 #include "AudioManager.h"
 #include "DatabaseManager.h"
 #include "GameWidget.h"
@@ -12,6 +13,7 @@
 class QSlider;
 class QStackedWidget;
 class QTableView;
+class LLMAI;
 
 // SQL 返回的整数保持原义。展示层单独处理时长、状态与高分配色。
 class RecordModel : public QSqlQueryModel {
@@ -48,6 +50,11 @@ private:
     QSet<int> held;
     bool bomb = false, newBest = false;
     QSettings prefs;
+    GameMode gameMode = GameMode::Single;
+    int allyDurability = 3, allyRespawnSeconds = 5;
+    bool lowHealthAnnounced = false;
+    LocalRuleAI allyAI;
+    LLMAI *llm = nullptr;
     AudioManager audio;
     DatabaseManager db;
     RecordModel model;
@@ -61,7 +68,10 @@ private:
     void tick();
     void advance(const Input &input);
     void finishGame();
+    void allyEvent(AllyEvent event);
     void applySettings(bool fullscreen);
+    void configureAI();
+    QString aiConfigStatus() const;
     void refreshRecords();
     void select(int item);
     void activate(int direction = 0);

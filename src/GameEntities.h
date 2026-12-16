@@ -8,6 +8,9 @@ struct Input {
     bool slow = false, bomb = false;
 };
 
+// 双人模式只在单机规则上追加一架 AI 友机；敌方弹幕与首领仍然属同一局。
+enum class GameMode { Single, DuoLocal, DuoLLM };
+
 enum class Shape { Orb, Rice, Diamond, Star, Petal, Jade, Butterfly, Needle, Halo, Count };
 enum class Motion { Straight, Wave, Delayed };
 
@@ -20,6 +23,7 @@ struct Bullet {
     Motion motion = Motion::Straight;
     int age = 0;
     bool grazed = false;
+    bool ally = false; // 友机发射的自机弹，用于区分绘制并计入同一局伤害结算。
 };
 
 // type 0、1 对应两种敌人。出生横坐标用于计算左右摆动。

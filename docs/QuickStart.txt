@@ -15,8 +15,35 @@ Esc 暂停和继续，切到其他窗口会自动暂停。恢复后自动继续�
 通关和失败自动记录。主动重开或中途退回菜单不记分。没有关卡存档。
 
 Player Record 查看战绩。选全部、通关或失败，点日期或分数切换排序。表格可滚动。
-Settings 调节音量、全屏及帧率显示。方向键左右可微调音量，Enter 切换选项。
+Settings 调节音量、游戏模式、友机耐久、友机退场时间、AI 接口、全屏及帧率显示。方向键左右可修改数值，
+Enter 切换选项；AI接口配置按 Enter 打开。
 About 查看操作。退出请选择 Exit Game 或关闭窗口。
 
 在资源管理器地址栏输入 %LOCALAPPDATA%\LunarPhantasm 即可找到 records.sqlite 和 settings.ini。
+
+双人模式
+Settings 的“游戏模式”可切换：单人 / 双人·本地AI / 双人·AI增强。
+“友机耐久”范围 1–9（默认 3），“友机退场”范围 1–10 秒（默认 5）。
+玩家仍操作自己的飞机；友机自动射击，并根据局面跟随、攻击、避险和护主。
+友机受击只消耗自己的耐久，归零后退场，并在设定秒数后以满耐久归队；玩家生命仍是唯一失败条件。
+友机与玩家的射击都能伤害敌人和首领，敌方子弹仍只瞄准玩家。
+
+AI增强模式
+本地飞控每帧运行，大模型只负责低频战术与台词；只在开局、Boss 换阶段、残血和结算时请求。
+未配置接口、断网、请求超时（4 秒）或返回格式不符合要求时，会自动回退到本地规则和本地台词池，不阻塞游戏。
+配置方式：
+  1. Settings → AI接口配置，填写 Endpoint、模型和 API Key 后保存。默认 Endpoint 是千问的
+     https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions，默认模型是 qwen3.7-plus；
+     若控制台提供业务空间专属域名，请替换为
+     https://<WorkspaceId>.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions。
+  2. 也可启动前设置环境变量 LUNAR_LLM_ENDPOINT、LUNAR_LLM_MODEL、LUNAR_LLM_API_KEY（优先于设置页）；
+     或把 llmEndpoint、llmModel、llmApiKey 写入 %LOCALAPPDATA%\LunarPhantasm\settings.ini 的 [General] 段。
+千问模型的请求会自动关闭思考（enable_thinking=false）。界面需要填写 OpenAI 兼容的 chat completions 完整地址。
+设置页的“清除配置”会清空本地配置；环境变量仍然优先。
+配置对话框里的“测试连接”会用当前填写内容发送一次最小请求，并显示成功或具体错误（会消耗少量 token），
+方便在进游戏前确认 Endpoint、模型和 Key 是否可用；测试不会自动保存配置。
+“恢复默认”不会清除 AI 接口配置和 API Key。
+API Key 只保存在本机或环境变量里，不要写入源码、仓库或报告。
+若使用 settings.ini，Key 在该文件中是明文保存，请勿提交或分享这个文件。
+
 本游戏用于校内课程展示。包含密集移动图案和符卡闪光，感到不适时请暂停。

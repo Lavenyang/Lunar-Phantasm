@@ -106,8 +106,8 @@ QPixmap bulletImage(Shape shape, QColor color)
     return pix;
 }
 
-// 自机发射朱印符札，避免与雨幕中的冰蓝针弹混淆。
-QPixmap playerShot()
+// 自机发射朱印符札，友机用同形蓝印区分；避免与雨幕中的冰蓝针弹混淆。
+QPixmap playerShot(bool ally)
 {
     QPixmap image(72,72);
     image.fill(Qt::transparent);
@@ -115,14 +115,16 @@ QPixmap playerShot()
     p.setRenderHint(QPainter::Antialiasing);
     p.translate(36,36);
     p.scale(2,2);
+    const QColor accent = ally ? QColor("#3f6fd0") : QColor("#c74844");
+    const QColor trailColor = ally ? QColor("#9fdcff") : gold;
     QLinearGradient trail(0,1,0,18);
-    trail.setColorAt(0,gold);
+    trail.setColorAt(0,trailColor);
     trail.setColorAt(1,Qt::transparent);
     p.fillRect(QRectF(-3.5,1,7,17),trail);
-    p.setPen(QPen(QColor("#c74844"),0.8));
+    p.setPen(QPen(accent,0.8));
     p.setBrush(ivory);
     p.drawRect(QRectF(-3.5,-9,7,15));
-    p.fillPath(star(4,3,1.4).translated(0,-4),QColor("#c74844"));
+    p.fillPath(star(4,3,1.4).translated(0,-4),accent);
     p.drawLine(0,0,0,4);
     return image;
 }
@@ -268,13 +270,20 @@ GameWidget::GameWidget(QWidget *parent) : QWidget(parent)
         return QPixmap(":/assets/characters/"+name+".png").scaledToWidth(size,Qt::SmoothTransformation);
     };
     player = character("player",116);
+    allyPlane = player;
+    {
+        QPainter tint(&allyPlane);
+        tint.setCompositionMode(QPainter::CompositionMode_SourceAtop);
+        tint.fillRect(allyPlane.rect(), QColor(88,150,255,95));
+    }
     enemies[0] = character("fairy",100);
     enemies[1] = character("spirit",116);
     guardian = character("guardian",220);
     portrait.load(":/assets/characters/boss.png");
     seal = magicSeal();
     aura = bossAura();
-    talisman = playerShot();
+    talisman = playerShot(false);
+    allyTalisman = playerShot(true);
     for (int i = 0; i < static_cast<int>(Shape::Count); ++i)
         for (int j = 0; j < 8; ++j)
             ammo[i][j] = bulletImage(static_cast<Shape>(i), colors[j]);
@@ -328,6 +337,33 @@ void GameWidget::drawHud(QPainter &p) const
         p.drawPath(spell.translated(x,254));
     }
     if (showFps) value(732,QString("%1 FPS").arg(fps),ivory,17);
+    if (engine.mode != GameMode::Single) {
+        QFont f = fontFor("Microsoft YaHei",21,1);
+        f.setBold(true);
+        const QString label = engine.mode == GameMode::DuoLocal
+            ? QStringLiteral("友机 · 本地AI") : QStringLiteral("友机 · AI增强");
+        Artwork::outlined(p,label,f,{619.0,307.0},QColor("#a9e2ff"),3.4,Qt::AlignLeft);
+        if (engine.ally.active)
+            value(307,QString("%1/%2").arg(engine.ally.durability).arg(engine.allySettings.durability),
+                  "#a9e2ff",27);
+        else
+            value(307,QString("退场 %1s").arg((engine.ally.respawn + GameEngine::Fps - 1)
+                  / GameEngine::Fps),"#a9e2ff",22);
+    }
+    if (engine.mode != GameMode::Single && !engine.allyLine.isEmpty()
+        && engine.allyLineFrames > 0) {
+        p.save();
+        p.setOpacity(std::clamp(engine.allyLineFrames / 30.0, 0.0, 1.0));
+        const QRectF box(611,474,372,76);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(14,12,38,150));
+        p.drawRoundedRect(box,8,8);
+        p.setFont(fontFor("Microsoft YaHei",16,0.4));
+        p.setPen(QColor("#fff1dc"));
+        p.drawText(box.adjusted(12,8,-12,-8),Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+                   "AI  " + engine.allyLine);
+        p.restore();
+    }
     if (engine.phase) {
         // 底边标记跟随首领的横坐标，只提供瞄准提示。
         const QPointF mark(Artwork::Field.left()+engine.boss.x(),746);
@@ -363,11 +399,16 @@ void GameWidget::drawField(QPainter &p)
     }
     p.setOpacity(0.79);
     for (const auto &s : g.shots)
-        sprite(p,talisman,s.pos.toPointF(),36);
+        sprite(p,s.ally ? allyTalisman : talisman,s.pos.toPointF(),s.ally ? 32 : 36);
     p.setOpacity(1);
     if (g.phase) {
         p.setOpacity(0.71);
         sprite(p,aura,g.boss.toPointF(),326+5*std::sin(g.frame*0.035),g.frame*0.23);
+        p.setOpacity(1);
+    }
+    if (g.mode != GameMode::Single && g.ally.active) {
+        p.setOpacity(g.ally.invincible && g.ally.invincible%10 < 5 ? 0.42 : 1);
+        sprite(p,allyPlane,g.ally.pos.toPointF(),50,12*g.ally.tilt);
         p.setOpacity(1);
     }
     const auto playerPos = g.player.toPointF();
