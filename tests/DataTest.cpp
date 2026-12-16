@@ -157,6 +157,22 @@ private slots:
         if (QMediaDevices::defaultAudioOutput().isNull())
             QSKIP("音效已加载。本机没有音频设备，跳过实际播放断言。");
     }
+    // 快速切换会取消尚未加载完的旧曲目。最后选定的曲目必须真正开始解码。
+    void switchMusic()
+    {
+        AudioManager audio;
+        auto *player = audio.findChild<QMediaPlayer *>();
+        QVERIFY(player);
+        audio.setVolumes(0, 0);
+        for (int n = 0; n < 3; ++n) {
+            audio.music("stage");
+            audio.music("boss");
+            audio.music("menu");
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(player->isPlaying() && player->position() > 200, 6000);
+        QCOMPARE(player->source().fileName(), QString("menu.mp3"));
+        QCOMPARE(player->error(), QMediaPlayer::NoError);
+    }
 };
 
 QTEST_GUILESS_MAIN(DataTest)

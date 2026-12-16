@@ -107,6 +107,7 @@ void MainWindow::placeControls()
 void MainWindow::select(int item)
 {
     if (cursor == item) return;
+    previous = cursor;
     cursor = item;
     selection.restart();
     audio.play("select");
@@ -296,10 +297,12 @@ void MainWindow::paintMenu()
     for (int i=0; i<labels.size(); ++i) {
         const auto r = itemRect(i);
         const bool active = i == cursor;
-        const double t = active ? qMin(1.0,selection.elapsed()/165.0) : 0;
-        const int x = qRound(r.left()+38+12*(1-std::pow(1-t,3)));
+        const double progress = 1 - std::pow(1 - qMin(1.0,selection.elapsed()/165.0),3);
+        const double weight = active ? progress : i == previous ? 1-progress : 0;
+        const int x = qRound(r.left()+38+12*weight);
         const int y = qRound(r.center().y());
-        if (active) {
+        if (weight > 0) {
+            p.setOpacity(fade*weight);
             QLinearGradient light(r.left(),0,r.right(),0);
             light.setColorAt(0,Qt::transparent);
             light.setColorAt(0.23,QColor(193,71,114,154));
@@ -307,6 +310,7 @@ void MainWindow::paintMenu()
             p.fillRect(r,light);
             crescent(p,QPointF(x-26,y));
             rule(x-9,int(r.bottom())-3,int(r.width())-33);
+            p.setOpacity(fade);
         }
         const QColor ink = active ? gold : ivory;
         if (page == Records && i<5) {

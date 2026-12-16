@@ -17,7 +17,7 @@ MainWindow::MainWindow(const QString &dataDir)
 {
     setWindowTitle("幻月谭  ·  Lunar Phantasm");
     setWindowIcon(QIcon(":/assets/icons/moon.png"));
-    QFontDatabase::addApplicationFont(":/assets/fonts/title.ttf");
+    if (QFontDatabase::addApplicationFont(":/assets/fonts/title.ttf") < 0) qWarning("Title font unavailable");
     QFile style(":/styles/theme.qss");
     if (style.open(QIODevice::ReadOnly))
         setStyleSheet(QString::fromUtf8(style.readAll()));
@@ -102,7 +102,7 @@ void MainWindow::switchTo(Page next)
     if (page == Records && next != Records)
         model.clear();
     page = next;
-    cursor = 0;
+    cursor = 0; previous = -1;
     held.clear();
     bomb = false;
     if (page == Home) audio.music("menu");
@@ -177,7 +177,7 @@ void MainWindow::finishGame()
     if (db.insert({e.score, int(qint64(e.frame) * 1000 / GameEngine::Fps), e.cleared,
                    e.kills, e.graze, e.lives, 3 - e.bombs})) {
         stats = db.stats();
-        if (!db.error().isEmpty()) warning = db.error();
+        warning = db.error();
     } else {
         newBest = false;
         warning = "本局战绩未保存  ·  " + db.error();

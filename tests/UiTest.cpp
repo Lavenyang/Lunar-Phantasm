@@ -280,6 +280,50 @@ private slots:
                    <<"median ms"<<samples[60]<<"p95 ms"<<samples[113];
         }
     }
+    // 直接读最终 QRC，以免开发目录中的同名文件掩盖漏打包问题。
+    void assets()
+    {
+        QVERIFY(QFontDatabase::addApplicationFont(":/assets/fonts/title.ttf") >= 0);
+        QVERIFY(QFontDatabase::families().contains("Ma Shan Zheng"));
+        for (const auto &asset : QStringList{"player","fairy","spirit","guardian","boss"}) {
+            const QImage image(":/assets/characters/"+asset+".png");
+            QVERIFY2(!image.isNull() && image.hasAlphaChannel(),qPrintable(asset));
+            QVERIFY(qAlpha(image.pixel(0,0)) < 10);
+            QVERIFY(qAlpha(image.pixel(image.width()/2,image.height()/2)) > 128);
+        }
+        QVERIFY(!QPixmap(":/assets/icons/moon.png").isNull());
+        QVERIFY(!QPixmap(":/assets/backgrounds/menu.jpg").isNull());
+        QVERIFY(!QPixmap(":/assets/backgrounds/stage.jpg").isNull());
+        QVERIFY(QFile(":/styles/theme.qss").size() > 0);
+    }
+
+    // 在多次换页后确认所有输入都已释放，长按 X 只消耗一张符卡。
+    void transitions()
+    {
+        QTemporaryDir dir;
+        W w(dir.path());
+        openWindow(w);
+        auto &e=w.game->engine;
+        for (int i=0; i<5; ++i) {
+            QTest::keyClick(&w,Qt::Key_Return);
+            QCOMPARE(w.page,W::Playing);
+            QTest::keyPress(&w,Qt::Key_X);
+            QTest::keyPress(&w,Qt::Key_A);
+            QTest::keyPress(&w,Qt::Key_Z);
+            QTRY_VERIFY(e.frame >= (i==0 ? 28 : 2));
+            QCOMPARE(e.bombs,2);
+            QVERIFY(e.player.x()<270 && !e.shots.isEmpty());
+            QTest::keyClick(&w,Qt::Key_Escape);
+            QVERIFY(w.held.isEmpty() && !w.bomb);
+            click(w,3);
+            QCOMPARE(w.page,W::Home);
+            QVERIFY(!w.table->isVisible());
+        }
+        QCOMPARE(w.db.stats().total,0);
+        click(w,1);
+        QCOMPARE(w.page,W::Records);
+        QCOMPARE(w.model.rowCount(),0);
+    }
 };
 
 QTEST_MAIN(UiTest)

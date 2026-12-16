@@ -44,7 +44,7 @@ private:
     QTimer pulse;
     QElapsedTimer elapsed, animation, selection, ambience, fpsClock;
     qint64 budget = 0;
-    int paints = 0, cursor = 0;
+    int paints = 0, cursor = 0, previous = -1;
     QSet<int> held;
     bool bomb = false, newBest = false;
     QSettings prefs;
