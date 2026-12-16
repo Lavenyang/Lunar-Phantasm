@@ -1,0 +1,27 @@
+<RCC>
+    <qresource prefix="/">
+        <file>styles/theme.qss</file>
+        <file>assets/fonts/title.ttf</file>
+        <file>assets/icons/moon.png</file>
+        <file>assets/backgrounds/menu.jpg</file>
+        <file>assets/backgrounds/stage.jpg</file>
+        <file>assets/characters/player.png</file>
+        <file>assets/characters/guardian.png</file>
+        <file>assets/characters/boss.png</file>
+        <file>assets/characters/fairy.png</file>
+        <file>assets/characters/spirit.png</file>
+        <file>assets/audio/bgm/menu.mp3</file>
+        <file>assets/audio/bgm/stage.mp3</file>
+        <file>assets/audio/bgm/boss.mp3</file>
+        <file>assets/audio/sfx/select.wav</file>
+        <file>assets/audio/sfx/confirm.wav</file>
+        <file>assets/audio/sfx/shot.wav</file>
+        <file>assets/audio/sfx/hit.wav</file>
+        <file>assets/audio/sfx/kill.wav</file>
+        <file>assets/audio/sfx/hurt.wav</file>
+        <file>assets/audio/sfx/graze.wav</file>
+        <file>assets/audio/sfx/spell.wav</file>
+        <file>assets/audio/sfx/phase.wav</file>
+        <file>assets/audio/sfx/clear.wav</file>
+    </qresource>
+</RCC>

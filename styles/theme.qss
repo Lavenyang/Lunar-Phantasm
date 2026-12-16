@@ -1,0 +1,26 @@
+QTableView {
+    background: rgba(7, 13, 38, 66);
+    alternate-background-color: rgba(52, 60, 98, 95);
+    gridline-color: transparent;
+    color: #f4f0e8;
+    border: 1px solid #71637a;
+    outline: none;
+}
+QHeaderView::section {
+    background: #202442;
+    color: #f7d4a0;
+    border: none;
+    border-bottom: 1px solid #92785f;
+    padding: 4px;
+}
+QScrollBar:vertical { background: #191e3b; border: none; width: 9px; }
+QScrollBar::handle:vertical { background: #d8b88b; min-height: 16px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QSlider::groove:horizontal { height: 4px; background: #555977; }
+QSlider::sub-page:horizontal { background: #ebbc8a; }
+QSlider::handle:horizontal {
+    background: #fff2ce; margin: -6px 0; width: 14px;
+    border: 1px solid #f4b779; border-radius: 7px;
+}
+QSlider::handle:horizontal:hover { background: #ff9ba7; }
