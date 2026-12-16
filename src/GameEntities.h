@@ -5,7 +5,7 @@
 // 一帧的按键快照。只有符卡是按下沿触发，其他动作可以长按。
 struct Input {
     bool left = false, right = false, up = false, down = false;
-    bool fire = false, slow = false, bomb = false;
+    bool slow = false, bomb = false;
 };
 
 enum class Shape { Orb, Rice, Diamond, Star, Petal, Jade, Butterfly, Needle, Halo, Count };

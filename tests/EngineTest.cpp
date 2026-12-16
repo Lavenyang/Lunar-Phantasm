@@ -13,7 +13,7 @@ private slots:
         GameEngine e;
         const QVector2D start = e.player;
         Input keys;
-        keys.up = keys.right = keys.slow = keys.fire = true;
+        keys.up = keys.right = keys.slow = true;
         e.step(keys);
         QVERIFY(e.slow && e.player.x() > start.x() && e.player.y() < start.y());
         QVERIFY(std::abs((e.player - start).length() - 2.f) < 0.001f);
@@ -25,11 +25,44 @@ private slots:
         e.step({});
         QCOMPARE(e.player, released);
         QVERIFY(!e.slow && !e.sounds.contains("shot"));
-        keys.fire = keys.slow = false;
+        keys.slow = false;
         for (int i = 0; i < 185; ++i)
             e.step(keys);
         QCOMPARE(e.player, QVector2D(526, 24));
+        for (const auto &shot : e.shots)
+            QVERIFY(shot.pos.y() >= -24);
+    }
+
+    void automaticFire()
+    {
+        GameEngine e;
+        // 不发任何按键也应从第一帧起连射，每秒 12 次，每次两枚符札。
+        int volleys = 0;
+        for (int i = 0; i < GameEngine::Fps; ++i) {
+            e.step({});
+            QCOMPARE(e.sounds.contains("shot"), i % 5 == 0);
+            volleys += e.sounds.count("shot");
+            if (!i) QCOMPARE(e.shots.size(), 2);
+        }
+        QCOMPARE(volleys, 12);
+        e.reset();
         QVERIFY(e.shots.isEmpty());
+        e.step({});
+        QCOMPARE(e.shots.size(), 2);
+    }
+
+    void hitBoundary()
+    {
+        // 半径 6 的玩家与半径 4 的圆弹在中心距离 10 处相切。
+        GameEngine e;
+        e.bullets.append({e.player + QVector2D(10.1f, 0), {}});
+        e.step({});
+        QCOMPARE(e.lives, 3);
+        QCOMPARE(e.graze, 1);
+        e.bullets.front().pos = e.player + QVector2D(10, 0);
+        e.step({});
+        QCOMPARE(e.lives, 2);
+        QCOMPARE(e.graze, 1);
     }
 
     void grazeAndDamage()
@@ -43,7 +76,7 @@ private slots:
         QCOMPARE(e.graze, 1);
         QCOMPARE(e.score, 50);
         // 相切算受击，叠在一起的两颗子弹也只能扣一命。
-        e.bullets.append({e.player + QVector2D(7, 0), {}});
+        e.bullets.append({e.player + QVector2D(10, 0), {}});
         e.bullets.append({e.player, {}});
         e.step({});
         QCOMPARE(e.lives, 2);

@@ -148,7 +148,7 @@ void MainWindow::tick()
         budget -= 1000000000;
         advance({down(Qt::Key_Left) || down(Qt::Key_A), down(Qt::Key_Right) || down(Qt::Key_D),
                  down(Qt::Key_Up) || down(Qt::Key_W), down(Qt::Key_Down) || down(Qt::Key_S),
-                 down(Qt::Key_Z), down(Qt::Key_Shift), std::exchange(bomb, false)});
+                 down(Qt::Key_Shift), std::exchange(bomb, false)});
     }
     if (fpsClock.elapsed() >= 1000) {
         game->fps = qRound(paints * 1000.0 / fpsClock.restart());

@@ -35,7 +35,7 @@ inline Input autoPlay(const GameEngine &e)
                         cost += (3 - gap) * (18 - t) * 90;
                 }
                 if (cost < bestCost) {
-                    best = {dx < 0, dx > 0, dy < 0, dy > 0, true, speed == 2, false};
+                    best = {dx < 0, dx > 0, dy < 0, dy > 0, speed == 2, false};
                     bestCost = cost;
                 }
             }

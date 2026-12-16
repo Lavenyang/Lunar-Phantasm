@@ -342,7 +342,8 @@ void GameWidget::drawField(QPainter &p)
     if (g.slow) {
         p.setPen(QPen(QColor("#241134"),2));
         p.setBrush(Qt::white);
-        p.drawEllipse(playerPos,6,6);
+        constexpr auto outline = GameEngine::HitRadius + 3;
+        p.drawEllipse(playerPos,outline,outline);
         p.setPen(Qt::NoPen);
         p.setBrush(QColor("#ed0042"));
         p.drawEllipse(playerPos,GameEngine::HitRadius,GameEngine::HitRadius);

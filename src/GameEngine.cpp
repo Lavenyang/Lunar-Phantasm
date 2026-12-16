@@ -57,10 +57,11 @@ void GameEngine::movePlayer(const Input &input)
     invincible = std::max(0, invincible - 1);
     flash = std::max(0, flash - 1);
 
-    if (input.fire && cooldown == 0) {
+    // 战斗中自动连射。暂停或结算时不推进逻辑，射击冷却也会冻结。
+    if (cooldown == 0) {
         for (float offset : {-8.f, 8.f})
             shots.append({player + QVector2D(offset, -8), {0, -13}, Shape::Needle, 6});
-        cooldown = 5;
+        cooldown = ShotInterval;
         sounds << "shot";
     }
     if (input.bomb && bombs > 0 && flash == 0) {

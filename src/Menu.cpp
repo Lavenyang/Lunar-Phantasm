@@ -255,8 +255,8 @@ void MainWindow::paintMenu()
         text(82,207,"幻月谭   /   Lunar Phantasm",face(cn,24),gold);
         text(82,251,"基于 Qt 框架的二维弹幕射击游戏设计与实现",face(cn,19));
         text(82,288,"单人纵向弹幕  ·  镜湖参道  ·  Qt 6 Widgets",face(cn,17),mist);
-        const QStringList keys{"方向键  /  WASD","Z","Shift","X","Esc"};
-        const QStringList actions{"移动","按住持续射击","低速移动，显示中心判定点","消耗符卡，清除敌方弹幕","暂停或继续"};
+        const QStringList keys{"方向键  /  WASD","自动射击","Shift","X","Esc"};
+        const QStringList actions{"移动","进入战斗后自动连射","低速移动，红点为受击范围","消耗符卡，清除敌方弹幕","暂停或继续"};
         for (int i=0; i<keys.size(); ++i) {
             text(82,351+i*43,keys[i],face(cn,18),gold);
             text(270,351+i*43,actions[i],face(cn,18));

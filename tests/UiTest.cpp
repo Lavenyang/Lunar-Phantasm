@@ -92,7 +92,6 @@ private slots:
             QTest::keyClick(&w,Qt::Key_Z);
             QCOMPARE(w.page,W::Playing);
             QTest::keyPress(&w,Qt::Key_Right);
-            QTest::keyPress(&w,Qt::Key_Z);
             QTest::keyPress(&w,Qt::Key_Shift);
             QTest::keyPress(&w,Qt::Key_X);
             auto &e = w.game->engine;
@@ -107,6 +106,7 @@ private slots:
             QTest::keyClick(&w,Qt::Key_Escape);
             QCOMPARE(w.page,W::Paused);
             const int frame = e.frame;
+            const auto pausedShots = e.shots.size();
             QVERIFY(w.held.isEmpty());
             shot(w,"07-paused");
             click(w,2);
@@ -115,8 +115,10 @@ private slots:
             click(w,5);
             QCOMPARE(w.page,W::Paused);
             QCOMPARE(e.frame,frame);
+            QCOMPARE(e.shots.size(),pausedShots);
             QTest::keyClick(&w,Qt::Key_Return);
-            QTRY_VERIFY(e.frame > frame);
+            QTRY_VERIFY(e.frame >= frame + GameEngine::ShotInterval);
+            QVERIFY(!e.shots.isEmpty() && w.held.isEmpty());
             QVERIFY(!e.slow);
             QTest::keyPress(&w,Qt::Key_A);
             QWidget other;
@@ -232,7 +234,7 @@ private slots:
             };
             key(Qt::Key_Left,next.left); key(Qt::Key_Right,next.right);
             key(Qt::Key_Up,next.up); key(Qt::Key_Down,next.down);
-            key(Qt::Key_Z,next.fire); key(Qt::Key_Shift,next.slow);
+            key(Qt::Key_Shift,next.slow);
             if (next.bomb) QTest::keyClick(&w,Qt::Key_X);
         };
         connect(&w.pulse,&QTimer::timeout,&loop,input);
@@ -309,7 +311,6 @@ private slots:
             QCOMPARE(w.page,W::Playing);
             QTest::keyPress(&w,Qt::Key_X);
             QTest::keyPress(&w,Qt::Key_A);
-            QTest::keyPress(&w,Qt::Key_Z);
             QTRY_VERIFY(e.frame >= (i==0 ? 28 : 2));
             QCOMPARE(e.bombs,2);
             QVERIFY(e.player.x()<270 && !e.shots.isEmpty());
