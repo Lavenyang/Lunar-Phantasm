@@ -61,11 +61,11 @@ QVariant RecordModel::data(const QModelIndex &index, int role) const
 int MainWindow::itemCount() const
 {
     switch (page) {
-    case Home: return 6;
+    case Home: return 7;
     case Paused: return 4;
     case Settings: return 10;
     case Records: return 6;
-    case Result: return 2;
+    case Result: return game->engine.mode == GameMode::Single ? 3 : 2;
     default: return 1;
     }
 }
@@ -81,7 +81,10 @@ QRectF MainWindow::itemRect(int i) const
         if (i == 5) return {70, 640, 238, 55};
         return {i < 3 ? 76.0+114*i : 577.0+184*(i-3), 178, i < 3 ? 108.0 : 171.0, 46};
     case About: return {76, 590, 269, 58};
-    case Result: return {82, 513.0+66*i, 340, 58};
+    case Result:
+        if (game->engine.mode == GameMode::Single)
+            return {82, 505.0+58*i, 340, 54};
+        return {82, 513.0+66*i, 340, 58};
     default: return {};
     }
 }
@@ -122,9 +125,10 @@ void MainWindow::activate(int direction)
     if (page == Home) {
         if (cursor == 0) startGame();
         else if (cursor == 1) openNetworkPlay();
-        else if (cursor == 2) switchTo(Records);
-        else if (cursor == 3) switchTo(Settings);
-        else if (cursor == 4) switchTo(About);
+        else if (cursor == 2) openLeaderboard();
+        else if (cursor == 3) switchTo(Records);
+        else if (cursor == 4) switchTo(Settings);
+        else if (cursor == 5) switchTo(About);
         else close();
     } else if (page == Paused) {
         if (cursor == 0) switchTo(Playing);
@@ -173,18 +177,24 @@ void MainWindow::activate(int direction)
             byScore = cursor == 3;
         }
         refreshRecords();
-    } else if (page == Result && cursor == 0) {
-        if (game->engine.mode == GameMode::DuoOnline)
-            openNetworkPlay();
-        else
-            startGame();
+    } else if (page == Result) {
+        if (cursor == 0) {
+            if (game->engine.mode == GameMode::DuoOnline)
+                openNetworkPlay();
+            else
+                startGame();
+        } else if (game->engine.mode == GameMode::Single && cursor == 1) {
+            uploadCurrentScore();
+        } else {
+            switchTo(Home);
+        }
     } else switchTo(Home);
 }
 
 // 返回路径独立于重新开局，设置页可以回到原来的暂停菜单。
 void MainWindow::back()
 {
-    if (page == Home) select(5);
+    if (page == Home) select(itemCount() - 1);
     else if (page == Playing) switchTo(Paused);
     else if (page == Paused) switchTo(Playing);
     else switchTo(page == Settings ? backPage : Home);
@@ -228,7 +238,8 @@ void MainWindow::paintHome(QPainter &p)
     centered(sign,"镜\n湖",face("KaiTi",16),ivory);
     centered({mid-200,202,400,30},"LUNAR PHANTASM",face(roman,16,4),ink);
 
-    static const QStringList labels{"Start Game","Network Play","Player Record","Settings","About","Exit Game"};
+    static const QStringList labels{"Start Game","Network Play","Leaderboard","Player Record",
+                                    "Settings","About","Exit Game"};
     const double t = 1-std::pow(1-qMin(1.0,selection.elapsed()/150.0),3);
     for (int i=0; i<labels.size(); ++i) {
         const double weight = i == cursor ? t : i == previous ? 1-t : 0;
@@ -323,7 +334,8 @@ void MainWindow::paintMenu()
             text(82,351+i*43,keys[i],face(cn,18),gold);
             text(270,351+i*43,actions[i],face(cn,18));
         }
-        text(82,556,"Settings 可切换双人 AI、填写接口；AI增强离线时自动回退本地规则。",face(cn,15),mist);
+        text(82,556,"Network Play 支持双人联机；Leaderboard 可登录并上传单人模式成绩。",face(cn,15),mist);
+        text(82,579,"Settings 可切换双人 AI、填写接口；AI增强离线时自动回退本地规则。",face(cn,15),mist);
         labels = {"Back"};
         translations = {"返回"};
     } else if (page == Records) {
@@ -356,6 +368,9 @@ void MainWindow::paintMenu()
             labels = {"Network","Main Menu"};
             translations = {"再次联机","返回主菜单"};
             text(82,690,"联机对局不计入本地战绩",face(cn,16),mist);
+        } else if (e.mode == GameMode::Single) {
+            labels = {"Restart","Upload Score","Main Menu"};
+            translations = {"重新开始","上传成绩","返回主菜单"};
         } else {
             labels = {"Restart","Main Menu"};
             translations = {"重新开始","返回主菜单"};

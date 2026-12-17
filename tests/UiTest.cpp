@@ -65,16 +65,16 @@ private slots:
             W w(dir.path());
             openWindow(w);
             shot(w,"01-menu");
-            click(w,4);
+            click(w,5);
             QCOMPARE(w.page,W::About);
             shot(w,"02-about");
             QTest::keyClick(&w,Qt::Key_Escape);
-            click(w,2);
+            click(w,3);
             QCOMPARE(w.model.rowCount(),0);
             shot(w,"03-empty");
             click(w,5);
             w.resize(924,540);
-            click(w,3);
+            click(w,4);
             QCOMPARE(w.page,W::Settings);
             shot(w,"04-scaled");
             QTest::keyClick(&w,Qt::Key_Right);
@@ -175,6 +175,66 @@ private slots:
         QVERIFY(!w.online->isActive());
     }
 
+    void leaderboardMenu()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        W w(dir.path());
+        openWindow(w);
+        bool opened = false;
+        QTimer::singleShot(0, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            opened = true;
+            dialog->reject();
+        });
+        QTimer safety;
+        safety.setSingleShot(true);
+        QObject::connect(&safety, &QTimer::timeout, [&] {
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget()))
+                dialog->reject();
+        });
+        safety.start(3000);
+        click(w,2);
+        safety.stop();
+        QVERIFY(opened);
+        QCOMPARE(w.page,W::Home);
+    }
+
+    void uploadPrompt()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        W w(dir.path());
+        openWindow(w);
+        w.startGame();
+        w.pulse.stop();
+        w.game->engine.finished = true;
+        w.finishGame();
+        QCOMPARE(w.page,W::Result);
+        QCOMPARE(w.itemCount(),3);
+        bool opened = false;
+        QTimer::singleShot(0, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            opened = true;
+            dialog->reject();
+        });
+        QTimer safety;
+        safety.setSingleShot(true);
+        QObject::connect(&safety, &QTimer::timeout, [&] {
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget()))
+                dialog->reject();
+        });
+        safety.start(3000);
+        click(w,1);
+        safety.stop();
+        QVERIFY(opened);
+        QCOMPARE(w.page,W::Result);
+    }
+
     void onlineGame()
     {
         QTemporaryDir dir1, dir2;
@@ -243,7 +303,7 @@ private slots:
         QVERIFY(dir.isValid());
         W w(dir.path());
         openWindow(w);
-        click(w,3);
+        click(w,4);
         QCOMPARE(w.page,W::Settings);
 
         bool opened = false, masked = false, hasTest = false;
@@ -318,7 +378,7 @@ private slots:
         {
             W w(dir.path());
             openWindow(w);
-            click(w,3); // 主菜单 -> 设置
+            click(w,4); // 主菜单 -> 设置
             QCOMPARE(w.page,W::Settings);
             click(w,2); // 单人 -> 双人·本地AI
             QCOMPARE(w.gameMode,GameMode::DuoLocal);
@@ -357,7 +417,7 @@ private slots:
             }
 
             // AI增强模式在没有任何接口配置时也走本地规则，不发起网络请求。
-            click(w,3);
+            click(w,4);
             QCOMPARE(w.page,W::Settings);
             click(w,2); // 双人·本地AI -> 双人·AI增强
             QCOMPARE(w.gameMode,GameMode::DuoLLM);
@@ -424,12 +484,12 @@ private slots:
             w.finishGame();
             QCOMPARE(w.db.stats().total,2);
             QCOMPARE(w.db.stats().highScore,e.score);
-            click(w,1);
+            click(w,2);
             QCOMPARE(w.page,W::Home);
         }
         W w(dir.path());
         openWindow(w);
-        click(w,2);
+        click(w,3);
         QCOMPARE(w.stats.clears,1);
         QCOMPARE(w.model.rowCount(),2);
         click(w,1);
@@ -447,7 +507,7 @@ private slots:
         click(w,4);
         QVERIFY(!w.byScore && w.descending);
         click(w,5);
-        click(w,2);
+        click(w,3);
         QCOMPARE(w.model.rowCount(),2);
         w.resize(672,454);
         shot(w,"15-small");
@@ -528,18 +588,18 @@ private slots:
                    <<"median ms"<<samples[60]<<"p95 ms"<<samples[113];
         }
     }
-    // 宽屏留边和菜单点击都要遵守 4:3 画布，放大后键盘与鼠标仍共用六个入口。
+    // 宽屏留边和菜单点击都要遵守 4:3 画布，放大后键盘与鼠标仍共用七个入口。
     void centeredHome()
     {
         QTemporaryDir dir;
         W w(dir.path());
         openWindow(w);
-        QCOMPARE(w.itemCount(),6);
+        QCOMPARE(w.itemCount(),7);
         for (const auto &size : {QSize(1280,720), QSize(672,504), QSize(900,800)}) {
             w.resize(size);
             QCoreApplication::processEvents();
             const auto t = w.layoutTransform();
-            for (int i=0; i<6; ++i) {
+            for (int i=0; i<7; ++i) {
                 const auto bounds = t.mapRect(w.itemRect(i));
                 QVERIFY(std::abs(bounds.center().x()-w.menu->width()*0.5)<0.01);
                 QVERIFY(w.menu->rect().contains(bounds.toRect()));
@@ -547,13 +607,13 @@ private slots:
             }
             QTest::mouseClick(w.menu,Qt::LeftButton,Qt::NoModifier,{4,4});
             QCOMPARE(w.page, W::Home);
-            click(w,4);
+            click(w,5);
             QCOMPARE(w.page,W::About);
             QTest::keyClick(&w,Qt::Key_Escape);
         }
         w.resize(1008,756);
         QTest::keyClick(&w,Qt::Key_Up);
-        QCOMPARE(w.cursor,5);
+        QCOMPARE(w.cursor,6);
         shot(w,"17-menu-exit");
         QTest::keyClick(&w,Qt::Key_Down);
         QCOMPARE(w.cursor,0);
@@ -569,7 +629,7 @@ private slots:
         QTest::keyClick(&w,Qt::Key_Escape);
         click(w,3);
         QCOMPARE(w.db.stats().total,0);
-        click(w,5);
+        click(w,6);
         QVERIFY(!w.isVisible());
     }
 
@@ -613,7 +673,7 @@ private slots:
             QVERIFY(!w.table->isVisible());
         }
         QCOMPARE(w.db.stats().total,0);
-        click(w,2);
+        click(w,3);
         QCOMPARE(w.page,W::Records);
         QCOMPARE(w.model.rowCount(),0);
     }

@@ -2,7 +2,9 @@
 #include "Artwork.h"
 #include "LLMAI.h"
 #include <QDialog>
+#include <QDateTime>
 #include <QFile>
+#include <QFont>
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QHeaderView>
@@ -14,6 +16,7 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QNetworkInterface>
+#include <QPointer>
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollBar>
@@ -21,6 +24,8 @@
 #include <QStackedWidget>
 #include <QTabWidget>
 #include <QTableView>
+#include <QTableWidget>
+#include <QTableWidgetItem>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <utility>
@@ -71,6 +76,19 @@ QStringList localIPv4Addresses()
         }
     }
     return result;
+}
+
+QString leaderboardDuration(int milliseconds)
+{
+    const int seconds = qMax(0, milliseconds) / 1000;
+    return QString::asprintf("%02d:%02d", seconds / 60, seconds % 60);
+}
+
+QString leaderboardTime(const QString &iso)
+{
+    const QDateTime time = QDateTime::fromString(iso, Qt::ISODate);
+    return time.isValid()
+        ? time.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm")) : iso;
 }
 }
 
@@ -170,6 +188,7 @@ MainWindow::MainWindow(const QString &dataDir)
         QMessageBox::warning(this, QStringLiteral("联机中断"),
                              message + QStringLiteral("\n\n对局已结束。"));
     });
+    leaderboard = new LeaderboardClient(&prefs, this);
     pulse.setTimerType(Qt::PreciseTimer);
     connect(&pulse, &QTimer::timeout, this, &MainWindow::tick);
     ambience.start();
@@ -559,6 +578,293 @@ void MainWindow::openNetworkPlay()
         return;
     }
     startOnlineGame(matchedConfig);
+}
+
+void MainWindow::uploadCurrentScore()
+{
+    const auto &e = game->engine;
+    if (page != Result || e.mode != GameMode::Single)
+        return;
+    if (!leaderboard->isLoggedIn()) {
+        openLeaderboard(true);
+        return;
+    }
+    const int score = e.score;
+    const bool cleared = e.cleared;
+    const int kills = e.kills;
+    const int graze = e.graze;
+    const int lives = e.lives;
+    const int durationMs = int(qint64(e.frame) * 1000 / GameEngine::Fps);
+    QPointer<MainWindow> self(this);
+    leaderboard->uploadScore(score, cleared, kills, graze, lives, durationMs,
+        [self](bool ok, bool improved, int bestScore, int rank, const QString &message) {
+            if (!self)
+                return;
+            if (!ok) {
+                if (!self->leaderboard->isLoggedIn())
+                    self->openLeaderboard(true);
+                else
+                    QMessageBox::warning(self, QStringLiteral("上传失败"), message);
+                return;
+            }
+            const QString text = improved
+                ? QStringLiteral("成绩已上传：当前最高分 %1，第 %2 名。").arg(bestScore).arg(rank)
+                : QStringLiteral("本次成绩未超过个人最高分 %1，当前第 %2 名。").arg(bestScore).arg(rank);
+            QMessageBox::information(self, QStringLiteral("上传成功"), text);
+        });
+}
+
+void MainWindow::openLeaderboard(bool uploadPending)
+{
+    const bool pendingUpload = uploadPending && page == Result
+        && game->engine.mode == GameMode::Single && game->engine.finished;
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("leaderboardDialog"));
+    dialog.setWindowTitle(QStringLiteral("排行榜"));
+    dialog.setMinimumSize(940, 620);
+    auto *layout = new QVBoxLayout(&dialog);
+
+    auto *header = new QHBoxLayout;
+    auto *title = new QLabel(QStringLiteral("排行榜  /  Leaderboard"), &dialog);
+    QFont titleFont = title->font();
+    titleFont.setPointSize(18);
+    titleFont.setBold(true);
+    title->setFont(titleFont);
+    header->addWidget(title);
+    header->addStretch();
+    auto *serverLabel = new QLabel(
+        QStringLiteral("服务器：") + leaderboard->baseUrl().toString(), &dialog);
+    serverLabel->setStyleSheet(QStringLiteral("color:#aab3cc;"));
+    header->addWidget(serverLabel);
+    auto *refresh = new QPushButton(QStringLiteral("刷新"), &dialog);
+    refresh->setObjectName(QStringLiteral("leaderboardRefresh"));
+    header->addWidget(refresh);
+    layout->addLayout(header);
+
+    auto *account = new QWidget(&dialog);
+    auto *accountLayout = new QVBoxLayout(account);
+    accountLayout->setContentsMargins(0, 0, 0, 0);
+    auto *accountTop = new QHBoxLayout;
+    auto *accountLabel = new QLabel(account);
+    accountLabel->setObjectName(QStringLiteral("leaderboardAccount"));
+    auto *logout = new QPushButton(QStringLiteral("退出登录"), account);
+    logout->setObjectName(QStringLiteral("leaderboardLogout"));
+    accountTop->addWidget(accountLabel);
+    accountTop->addStretch();
+    accountTop->addWidget(logout);
+    accountLayout->addLayout(accountTop);
+
+    auto *loginPane = new QWidget(account);
+    auto *loginForm = new QFormLayout(loginPane);
+    loginForm->setContentsMargins(0, 0, 0, 0);
+    auto *user = new QLineEdit(loginPane);
+    user->setObjectName(QStringLiteral("leaderboardUser"));
+    user->setPlaceholderText(QStringLiteral("2–16 位中文、字母、数字或下划线"));
+    user->setMaxLength(16);
+    auto *pass = new QLineEdit(loginPane);
+    pass->setObjectName(QStringLiteral("leaderboardPass"));
+    pass->setEchoMode(QLineEdit::Password);
+    pass->setPlaceholderText(QStringLiteral("至少 6 位"));
+    pass->setMaxLength(128);
+    auto *authButtons = new QHBoxLayout;
+    auto *loginButton = new QPushButton(QStringLiteral("登录"), loginPane);
+    loginButton->setObjectName(QStringLiteral("leaderboardLogin"));
+    auto *registerButton = new QPushButton(QStringLiteral("注册新账号"), loginPane);
+    registerButton->setObjectName(QStringLiteral("leaderboardRegister"));
+    authButtons->addWidget(loginButton);
+    authButtons->addWidget(registerButton);
+    authButtons->addStretch();
+    loginForm->addRow(QStringLiteral("用户名"), user);
+    loginForm->addRow(QStringLiteral("密码"), pass);
+    loginForm->addRow(QString(), authButtons);
+    accountLayout->addWidget(loginPane);
+    layout->addWidget(account);
+
+    auto *status = new QLabel(&dialog);
+    status->setObjectName(QStringLiteral("leaderboardStatus"));
+    status->setWordWrap(true);
+    status->setMinimumHeight(28);
+    layout->addWidget(status);
+
+    auto *table = new QTableWidget(&dialog);
+    table->setObjectName(QStringLiteral("leaderboardTable"));
+    table->setColumnCount(8);
+    table->setHorizontalHeaderLabels(QStringList{
+        QStringLiteral("名次"), QStringLiteral("玩家"), QStringLiteral("分数"),
+        QStringLiteral("结果"), QStringLiteral("击破"), QStringLiteral("擦弹"),
+        QStringLiteral("时长"), QStringLiteral("上传时间")});
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->setAlternatingRowColors(true);
+    table->verticalHeader()->setVisible(false);
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    layout->addWidget(table, 1);
+
+    auto *note = new QLabel(
+        QStringLiteral("只接收单人模式成绩；每个账号只显示自己的最高分。"
+                       "密码在服务器端加盐哈希保存，本机只保存登录令牌。"),
+        &dialog);
+    note->setWordWrap(true);
+    note->setStyleSheet(QStringLiteral("color:#aab3cc;"));
+    layout->addWidget(note);
+
+    QPointer<QDialog> alive(&dialog);
+    auto setStatus = [alive, status](const QString &text, bool error) {
+        if (!alive || !status)
+            return;
+        status->setStyleSheet(error ? QStringLiteral("color:#ffb3c7;")
+                                    : QStringLiteral("color:#fff6e8;"));
+        status->setText(text);
+    };
+    auto updateAccount = [this, alive, accountLabel, loginPane, logout, user, pass,
+                          loginButton, registerButton] {
+        if (!alive)
+            return;
+        const bool logged = leaderboard->isLoggedIn();
+        accountLabel->setText(logged ? QStringLiteral("已登录：") + leaderboard->username()
+                                     : QStringLiteral("未登录"));
+        loginPane->setVisible(!logged);
+        logout->setVisible(logged);
+        logout->setEnabled(true);
+        loginButton->setEnabled(true);
+        registerButton->setEnabled(true);
+        if (logged)
+            pass->clear();
+        Q_UNUSED(user);
+    };
+    auto loadBoard = [this, alive, table, refresh, setStatus](const QString &doneMessage) {
+        if (!alive)
+            return;
+        refresh->setEnabled(false);
+        setStatus(QStringLiteral("正在加载排行榜…"), false);
+        leaderboard->fetchLeaderboard(
+            [alive, table, refresh, setStatus, doneMessage](
+                bool ok, const QVector<LeaderboardEntry> &entries, const QString &message) {
+                if (!alive)
+                    return;
+                refresh->setEnabled(true);
+                if (!ok) {
+                    setStatus(QStringLiteral("排行榜加载失败：") + message, true);
+                    return;
+                }
+                table->setRowCount(entries.size());
+                for (int row = 0; row < entries.size(); ++row) {
+                    const auto &entry = entries.at(row);
+                    const QStringList values{
+                        QString::number(entry.rank), entry.username,
+                        QString::number(entry.score),
+                        entry.cleared ? QStringLiteral("通关") : QStringLiteral("失败"),
+                        QString::number(entry.kills), QString::number(entry.graze),
+                        leaderboardDuration(entry.durationMs), leaderboardTime(entry.submittedAt)};
+                    for (int column = 0; column < values.size(); ++column) {
+                        auto *item = new QTableWidgetItem(values.at(column));
+                        item->setTextAlignment(Qt::AlignCenter);
+                        table->setItem(row, column, item);
+                    }
+                }
+                if (!doneMessage.isEmpty())
+                    setStatus(doneMessage, false);
+                else if (entries.isEmpty())
+                    setStatus(QStringLiteral("排行榜暂无成绩，快去上传第一条吧。"), false);
+                else
+                    setStatus(QStringLiteral("共 %1 条成绩").arg(entries.size()), false);
+            });
+    };
+    auto uploadPendingScore = [this, alive, setStatus, updateAccount, loadBoard] {
+        if (!alive)
+            return;
+        const auto &e = game->engine;
+        if (page != Result || e.mode != GameMode::Single)
+            return;
+        setStatus(QStringLiteral("正在上传本局成绩…"), false);
+        leaderboard->uploadScore(
+            e.score, e.cleared, e.kills, e.graze, e.lives,
+            int(qint64(e.frame) * 1000 / GameEngine::Fps),
+            [this, alive, setStatus, updateAccount, loadBoard](
+                bool ok, bool improved, int bestScore, int rank, const QString &message) {
+                if (!alive)
+                    return;
+                if (!ok) {
+                    if (!leaderboard->isLoggedIn()) {
+                        updateAccount();
+                        setStatus(QStringLiteral("登录已失效，请重新登录后再上传。"), true);
+                    } else {
+                        setStatus(QStringLiteral("上传失败：") + message, true);
+                    }
+                    return;
+                }
+                const QString text = improved
+                    ? QStringLiteral("上传成功：当前最高分 %1，第 %2 名。").arg(bestScore).arg(rank)
+                    : QStringLiteral("本次成绩未超过个人最高分 %1，第 %2 名。").arg(bestScore).arg(rank);
+                loadBoard(text);
+            });
+    };
+    auto submitAuth = [this, alive, user, pass, loginButton, registerButton, setStatus,
+                       updateAccount, uploadPendingScore, pendingUpload](bool registering) {
+        if (!alive)
+            return;
+        const QString username = user->text().trimmed();
+        const QString password = pass->text();
+        if (username.isEmpty() || password.isEmpty()) {
+            setStatus(QStringLiteral("请填写用户名和密码"), true);
+            return;
+        }
+        loginButton->setEnabled(false);
+        registerButton->setEnabled(false);
+        setStatus(registering ? QStringLiteral("正在注册…") : QStringLiteral("正在登录…"), false);
+        auto authDone = [this, alive, pass, loginButton, registerButton, setStatus,
+                         updateAccount, uploadPendingScore, registering, pendingUpload](
+                            bool ok, const QString &message) {
+            if (!alive)
+                return;
+            loginButton->setEnabled(true);
+            registerButton->setEnabled(true);
+            if (!ok) {
+                setStatus((registering ? QStringLiteral("注册失败：") : QStringLiteral("登录失败："))
+                              + message, true);
+                return;
+            }
+            pass->clear();
+            updateAccount();
+            setStatus(registering ? QStringLiteral("注册成功，已登录。")
+                                  : QStringLiteral("登录成功。"), false);
+            if (pendingUpload)
+                uploadPendingScore();
+        };
+        if (registering)
+            leaderboard->registerAccount(username, password, authDone);
+        else
+            leaderboard->login(username, password, authDone);
+    };
+
+    connect(loginButton, &QPushButton::clicked, &dialog, [submitAuth] { submitAuth(false); });
+    connect(registerButton, &QPushButton::clicked, &dialog, [submitAuth] { submitAuth(true); });
+    connect(pass, &QLineEdit::returnPressed, loginButton, &QPushButton::click);
+    connect(logout, &QPushButton::clicked, &dialog, [this, alive, logout, setStatus, updateAccount] {
+        if (!alive)
+            return;
+        logout->setEnabled(false);
+        setStatus(QStringLiteral("正在退出登录…"), false);
+        leaderboard->logout([alive, logout, setStatus, updateAccount](bool ok, const QString &message) {
+            if (!alive)
+                return;
+            logout->setEnabled(true);
+            updateAccount();
+            if (ok)
+                setStatus(QStringLiteral("已退出登录。"), false);
+            else
+                setStatus(QStringLiteral("本机登录已清除，服务器未确认：") + message, true);
+        });
+    });
+    connect(refresh, &QPushButton::clicked, &dialog, [loadBoard] {
+        loadBoard(QString());
+    });
+
+    updateAccount();
+    loadBoard(pendingUpload && !leaderboard->isLoggedIn()
+        ? QStringLiteral("请先登录或注册，登录后会自动上传本局成绩。") : QString());
+    dialog.exec();
 }
 
 // 用纳秒乘以 60 累加。达到十亿就执行一帧，最多追赶 6 帧。

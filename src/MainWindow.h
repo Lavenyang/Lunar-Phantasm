@@ -3,6 +3,7 @@
 #include "AudioManager.h"
 #include "DatabaseManager.h"
 #include "GameWidget.h"
+#include "LeaderboardClient.h"
 #include "OnlineSession.h"
 #include <QElapsedTimer>
 #include <QMainWindow>
@@ -57,6 +58,7 @@ private:
     LocalRuleAI allyAI;
     LLMAI *llm = nullptr;
     OnlineSession *online = nullptr;
+    LeaderboardClient *leaderboard = nullptr;
     bool onlineActive = false;
     AudioManager audio;
     DatabaseManager db;
@@ -70,6 +72,8 @@ private:
     void startGame();
     void startOnlineGame(const OnlineConfig &config);
     void openNetworkPlay();
+    void openLeaderboard(bool uploadPending = false);
+    void uploadCurrentScore();
     void tick();
     void advance(const Input &input);
     void finishGame();
