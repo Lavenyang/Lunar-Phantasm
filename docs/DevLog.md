@@ -30,7 +30,7 @@
 - 战绩数据库没有区分模式，单人和双人成绩仍混在同一张表中。
 - AI 台词只是展示内容；LLM 不直接控制飞机，也不能给玩家增加护盾。实际飞行和碰撞仍由本地规则逐帧完成。
 - “测试连接”会消耗少量 token。Key 保存在 settings.ini 时为明文，不应提交或分享该文件。
-- 部署待办：`tools/deploy.ps1` 目前排除了 TLS 插件；发布打包前需要把 TLS 插件纳入部署，确保打包后的程序能通过 HTTPS 调用 LLM 接口。
+- 部署修复（2026-12-17）：`tools/deploy.ps1` 已不再跳过 TLS 和 networkinformation 插件，并会检查 `tls\qschannelbackend.dll`、`networkinformation\qnetworklistmanager.dll` 是否存在，保证 HTTPS 请求和局域网 IP 枚举可用。
 
 ### 同日续：双人联机（局域网 + 服务器）
 
@@ -66,3 +66,9 @@
 - 页面使用项目主题配色：深色输入框、金色描边的按钮、浅色文字和透明面板；原生控件字体随窗口缩放。截图保存在 `screenshots/19-network-page.png` 和 `screenshots/20-leaderboard-page.png`（本地验收用，不进入仓库）。
 - 上传成功/失败提示改为结算页内的金色或粉色提示，不再弹出系统 `QMessageBox`；联机中断、不同步等错误也只通过主菜单底部的项目内提示显示。登录、刷新、上传等反馈全部显示在排行榜页面状态栏。
 - `UiTest` 的联机/排行榜入口测试改为页面切换和返回，新增页面截图；`uploadPrompt` 改为验证结算页上传会进入排行榜页面并携带待上传状态。全套 6 组 CTest 通过。
+
+### 同日续：Windows 免安装包
+
+- 使用修复后的 `tools/deploy.ps1` 生成 `release/LunarPhantasm-win64`，并压缩为 `release/LunarPhantasm-win64.zip`（约 33 MB）。
+- 发布目录包含 Qt6Core/Gui/Widgets/Multimedia/Network/Sql、MinGW 运行库、FFmpeg DLL，以及 platforms/qwindows、imageformats/qjpeg、sqldrivers/qsqlite、multimedia/ffmpegmediaplugin、networkinformation/qnetworklistmanager、tls/qschannelbackend 等插件，并附带 QuickStart 和许可证文件。
+- 说明：发布包需要在资源管理器中双击 `LunarPhantasm.exe` 做最终的干净环境验收；命令行验证启动 GUI 时，程序会保持运行，不能等待其自动退出。
