@@ -240,6 +240,18 @@ private slots:
         QCOMPARE(guest.game->engine.mode, GameMode::DuoOnline);
         QVERIFY(host.onlineActive);
         QVERIFY(guest.onlineActive);
+        const int paceStart = host.game->engine.frame;
+        QElapsedTimer paceClock;
+        paceClock.start();
+        QTest::qWait(600);
+        const int pacedFrames = host.game->engine.frame - paceStart;
+        const double pacedFps = pacedFrames * 1000.0 / qMax<qint64>(1, paceClock.elapsed());
+        qInfo() << "online frame pacing" << pacedFrames << "frames in"
+                << paceClock.elapsed() << "ms =" << pacedFps << "fps";
+        QVERIFY2(host.page == W::Playing && guest.page == W::Playing,
+                 "online game ended during pacing check");
+        QVERIFY2(pacedFps > 50.0,
+                 qPrintable(QStringLiteral("online pacing too low: %1 fps").arg(pacedFps)));
         QTest::keyClick(&host, Qt::Key_Escape);
         QCOMPARE(host.page, W::Playing);
         host.pulse.stop();

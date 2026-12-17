@@ -72,3 +72,11 @@
 - 使用修复后的 `tools/deploy.ps1` 生成 `release/LunarPhantasm-win64`，并压缩为 `release/LunarPhantasm-win64.zip`（约 33 MB）。
 - 发布目录包含 Qt6Core/Gui/Widgets/Multimedia/Network/Sql、MinGW 运行库、FFmpeg DLL，以及 platforms/qwindows、imageformats/qjpeg、sqldrivers/qsqlite、multimedia/ffmpegmediaplugin、networkinformation/qnetworklistmanager、tls/qschannelbackend 等插件，并附带 QuickStart 和许可证文件。
 - 说明：发布包需要在资源管理器中双击 `LunarPhantasm.exe` 做最终的干净环境验收；命令行验证启动 GUI 时，程序会保持运行，不能等待其自动退出。
+
+### 同日续：服务器联机帧率修复
+
+- 现象：服务器联机时画面和逻辑明显卡顿。
+- 原因：联机分支每推进一帧就把时间预算清零，约每 24 ms 才推进一帧，逻辑帧率只有约 42 FPS；本地模式使用了累计补帧循环，所以单机流畅而联机卡。
+- 修复：联机分支改为与本地模式一致的 `while` 累计补帧循环；等待对端输入时仍清零预算，避免对端恢复后突然快进；炸弹输入只在本次成功后清除。
+- 回归：`UiTest::onlineGame` 新增 600 ms 联机帧率测量，本地回环双窗口实测约 59.5 FPS；全套 6 组 CTest 通过。
+- 说明：服务器模式仍保留 6 帧输入缓冲（约 100 ms）。如果画面流畅但按键仍感觉慢半拍，下一步可以把服务器输入延迟调到 4 帧并实测稳定性。

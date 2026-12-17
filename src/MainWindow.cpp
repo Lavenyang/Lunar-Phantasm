@@ -919,24 +919,30 @@ void MainWindow::tick()
     auto down = [this](int k) { return held.contains(k); };
     if (onlineActive) {
         // 联机锁步：本地输入先送给会话，等双方这一帧的输入都到齐才推进游戏。
-        const Input local{down(Qt::Key_Left) || down(Qt::Key_A),
-                          down(Qt::Key_Right) || down(Qt::Key_D),
-                          down(Qt::Key_Up) || down(Qt::Key_W),
-                          down(Qt::Key_Down) || down(Qt::Key_S),
-                          down(Qt::Key_Shift), bomb};
-        Input playerInput, allyInput;
-        quint64 tick = 0;
-        const bool stepped = online->tryStep(local, &playerInput, &allyInput, &tick);
-        budget = 0;
-        if (stepped) {
+        while (budget >= 1000000000 && page == Playing) {
+            const Input local{down(Qt::Key_Left) || down(Qt::Key_A),
+                              down(Qt::Key_Right) || down(Qt::Key_D),
+                              down(Qt::Key_Up) || down(Qt::Key_W),
+                              down(Qt::Key_Down) || down(Qt::Key_S),
+                              down(Qt::Key_Shift), bomb};
+            Input playerInput, allyInput;
+            quint64 tick = 0;
+            if (!online->tryStep(local, &playerInput, &allyInput, &tick)) {
+                // 等待对端输入时不积累补帧时间，避免恢复后突然快进。
+                budget = 0;
+                break;
+            }
+            budget -= 1000000000;
             auto &e = game->engine;
             e.step(playerInput, allyInput);
             bomb = false;
             if (e.phase == 1 && e.phaseFrame == 0) audio.music("boss");
             for (const auto &sound : std::as_const(e.sounds)) audio.play(sound);
-            if (e.finished)
+            if (e.finished) {
                 finishGame();
-            else if (tick % 60 == 0)
+                break;
+            }
+            if (tick % 60 == 0)
                 online->sendChecksum(tick, e.stateChecksum());
         }
     } else {
