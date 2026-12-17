@@ -153,24 +153,12 @@ private slots:
         QVERIFY(dir.isValid());
         W w(dir.path());
         openWindow(w);
-        bool opened = false;
-        QTimer::singleShot(0, [&] {
-            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-            if (!dialog)
-                return;
-            opened = true;
-            dialog->reject();
-        });
-        QTimer safety;
-        safety.setSingleShot(true);
-        QObject::connect(&safety, &QTimer::timeout, [&] {
-            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget()))
-                dialog->reject();
-        });
-        safety.start(3000);
         click(w,1);
-        safety.stop();
-        QVERIFY(opened);
+        QCOMPARE(w.page,W::Network);
+        QVERIFY(w.networkPage->isVisible());
+        QVERIFY(!w.leaderboardPage->isVisible());
+        shot(w,"19-network-page");
+        QTest::keyClick(&w,Qt::Key_Escape);
         QCOMPARE(w.page,W::Home);
         QVERIFY(!w.online->isActive());
     }
@@ -181,24 +169,11 @@ private slots:
         QVERIFY(dir.isValid());
         W w(dir.path());
         openWindow(w);
-        bool opened = false;
-        QTimer::singleShot(0, [&] {
-            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-            if (!dialog)
-                return;
-            opened = true;
-            dialog->reject();
-        });
-        QTimer safety;
-        safety.setSingleShot(true);
-        QObject::connect(&safety, &QTimer::timeout, [&] {
-            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget()))
-                dialog->reject();
-        });
-        safety.start(3000);
         click(w,2);
-        safety.stop();
-        QVERIFY(opened);
+        QCOMPARE(w.page,W::Leaderboard);
+        QVERIFY(w.leaderboardPage->isVisible());
+        shot(w,"20-leaderboard-page");
+        QTest::keyClick(&w,Qt::Key_Escape);
         QCOMPARE(w.page,W::Home);
     }
 
@@ -214,25 +189,13 @@ private slots:
         w.finishGame();
         QCOMPARE(w.page,W::Result);
         QCOMPARE(w.itemCount(),3);
-        bool opened = false;
-        QTimer::singleShot(0, [&] {
-            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-            if (!dialog)
-                return;
-            opened = true;
-            dialog->reject();
-        });
-        QTimer safety;
-        safety.setSingleShot(true);
-        QObject::connect(&safety, &QTimer::timeout, [&] {
-            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget()))
-                dialog->reject();
-        });
-        safety.start(3000);
         click(w,1);
-        safety.stop();
-        QVERIFY(opened);
-        QCOMPARE(w.page,W::Result);
+        QCOMPARE(w.page,W::Leaderboard);
+        QVERIFY(w.leaderboard->isLoggedIn() == false);
+        QVERIFY(w.leaderboardUploadPending);
+        QTest::keyClick(&w,Qt::Key_Escape);
+        QCOMPARE(w.page,W::Home);
+        QVERIFY(!w.leaderboardUploadPending);
     }
 
     void onlineGame()

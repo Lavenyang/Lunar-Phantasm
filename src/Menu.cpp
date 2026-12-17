@@ -5,6 +5,7 @@
 #include <QPainterPath>
 #include <QSlider>
 #include <QTableView>
+#include <QTableWidget>
 #include <cmath>
 
 namespace {
@@ -66,6 +67,8 @@ int MainWindow::itemCount() const
     case Settings: return 10;
     case Records: return 6;
     case Result: return game->engine.mode == GameMode::Single ? 3 : 2;
+    case Network:
+    case Leaderboard: return 1;
     default: return 1;
     }
 }
@@ -81,6 +84,8 @@ QRectF MainWindow::itemRect(int i) const
         if (i == 5) return {70, 640, 238, 55};
         return {i < 3 ? 76.0+114*i : 577.0+184*(i-3), 178, i < 3 ? 108.0 : 171.0, 46};
     case About: return {76, 590, 269, 58};
+    case Network:
+    case Leaderboard: return {70, 640, 238, 55};
     case Result:
         if (game->engine.mode == GameMode::Single)
             return {82, 505.0+58*i, 340, 54};
@@ -99,6 +104,12 @@ QTransform MainWindow::layoutTransform() const
 void MainWindow::placeControls()
 {
     const auto t = layoutTransform();
+    auto applyPageFont = [](QWidget *page, const QFont &font) {
+        page->setFont(font);
+        const auto children = page->findChildren<QWidget *>();
+        for (QWidget *child : children)
+            child->setFont(font);
+    };
     for (int i = 0; i < 2; ++i)
         sliders[i]->setGeometry(t.mapRect(QRectF(286, 171+52*i, 222, 38)).toRect());
     table->setGeometry(t.mapRect(QRectF(78, 246, 852, 369)).toRect());
@@ -106,6 +117,19 @@ void MainWindow::placeControls()
     table->horizontalHeader()->setFont(table->font());
     table->verticalHeader()->setDefaultSectionSize(qRound(46*t.m11()));
     table->horizontalHeader()->setFixedHeight(qRound(46*t.m11()));
+    if (networkPage) {
+        networkPage->setGeometry(t.mapRect(QRectF(78, 160, 852, 452)).toRect());
+        applyPageFont(networkPage, face(cn, qMax(12, qRound(17 * t.m11()))));
+    }
+    if (leaderboardPage) {
+        leaderboardPage->setGeometry(t.mapRect(QRectF(70, 152, 868, 470)).toRect());
+        applyPageFont(leaderboardPage, face(cn, qMax(12, qRound(17 * t.m11()))));
+    }
+    if (leaderboardTable) {
+        leaderboardTable->setFont(face(cn, qMax(12, qRound(17 * t.m11()))));
+        leaderboardTable->verticalHeader()->setDefaultSectionSize(qRound(44 * t.m11()));
+        leaderboardTable->horizontalHeader()->setFixedHeight(qRound(42 * t.m11()));
+    }
 }
 
 void MainWindow::select(int item)
@@ -124,8 +148,8 @@ void MainWindow::activate(int direction)
     audio.play("confirm");
     if (page == Home) {
         if (cursor == 0) startGame();
-        else if (cursor == 1) openNetworkPlay();
-        else if (cursor == 2) openLeaderboard();
+        else if (cursor == 1) switchTo(Network);
+        else if (cursor == 2) switchTo(Leaderboard);
         else if (cursor == 3) switchTo(Records);
         else if (cursor == 4) switchTo(Settings);
         else if (cursor == 5) switchTo(About);
@@ -180,7 +204,7 @@ void MainWindow::activate(int direction)
     } else if (page == Result) {
         if (cursor == 0) {
             if (game->engine.mode == GameMode::DuoOnline)
-                openNetworkPlay();
+                switchTo(Network);
             else
                 startGame();
         } else if (game->engine.mode == GameMode::Single && cursor == 1) {
@@ -283,13 +307,15 @@ void MainWindow::paintMenu()
             return;
         }
         p.fillRect(canvas,QColor(30,10,43,68));
-        if (page == Records) p.fillRect(canvas, QColor(8,9,35,211));
+        const bool darkPage = page == Records || page == Network || page == Leaderboard;
+        if (darkPage) p.fillRect(canvas, QColor(8,9,35,211));
     }
     QLinearGradient shade(0,0,835,0);
     shade.setColorAt(0,QColor(14,9,32,233));
     shade.setColorAt(0.66,QColor(32,14,43,194));
     shade.setColorAt(1,Qt::transparent);
-    if (page != Records) {
+    const bool darkPage = page == Records || page == Network || page == Leaderboard;
+    if (!darkPage) {
         p.setOpacity(page == Paused ? 0.48 : 1.0);
         p.fillRect(canvas,shade);
         p.setOpacity(1);
@@ -338,6 +364,18 @@ void MainWindow::paintMenu()
         text(82,579,"Settings 可切换双人 AI、填写接口；AI增强离线时自动回退本地规则。",face(cn,15),mist);
         labels = {"Back"};
         translations = {"返回"};
+    } else if (page == Network) {
+        text(77,97,"Network",face(roman,50,2));
+        text(308,95,"联机对战",face("KaiTi",26,3),gold);
+        rule(82,144,485);
+        labels = {"Back"};
+        translations = {"返回"};
+    } else if (page == Leaderboard) {
+        text(77,97,"Leaderboard",face(roman,44,2));
+        text(482,95,"排行榜",face("KaiTi",26,3),gold);
+        rule(82,144,620);
+        labels = {"Back"};
+        translations = {"返回"};
     } else if (page == Records) {
         text(77,97,"Records",face(roman,50,2));
         text(308,95,"历史战绩",face("KaiTi",26,3),gold);
@@ -371,6 +409,9 @@ void MainWindow::paintMenu()
         } else if (e.mode == GameMode::Single) {
             labels = {"Restart","Upload Score","Main Menu"};
             translations = {"重新开始","上传成绩","返回主菜单"};
+            if (!resultNotice.isEmpty())
+                text(82,690,QFontMetrics(face(cn,16)).elidedText(resultNotice,Qt::ElideRight,840),
+                     face(cn,16),resultNoticeError ? pink : gold);
         } else {
             labels = {"Restart","Main Menu"};
             translations = {"重新开始","返回主菜单"};
